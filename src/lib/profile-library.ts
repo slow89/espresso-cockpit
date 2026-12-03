@@ -253,18 +253,21 @@ function findForkHome(library: ProfileLibrary, record: ProfileRecord) {
   return forkSource ? findVisibleVersion(library, forkSource, record) : null;
 }
 
-/** A Fork stays one through its own Revisions, so this reads from the start of its lineage. */
-function findForkSource(library: ProfileLibrary, record: ProfileRecord) {
+/**
+ * A Fork stays one through its own Revisions, so this reads from the start of its lineage. A record
+ * naming itself as its parent isn't a copy of anything.
+ */
+export function findForkSource(library: ProfileLibrary, record: ProfileRecord) {
   const root = findRevisionRoot(library, record);
 
-  if (root.isDefault || hasRevisionMarker(root)) {
+  if (root.isDefault || hasRevisionMarker(root) || root.parentId === root.id) {
     return null;
   }
 
   return library.recordById(root.parentId) ?? null;
 }
 
-function findRevisionRoot(library: ProfileLibrary, record: ProfileRecord) {
+export function findRevisionRoot(library: ProfileLibrary, record: ProfileRecord) {
   const seen = new Set([record.id]);
   let root = record;
 
@@ -283,13 +286,13 @@ function findRevisionRoot(library: ProfileLibrary, record: ProfileRecord) {
 }
 
 /** The visible version of a profile, following Revision edges up from a record and back down. */
-function findVisibleVersion(
+export function findVisibleVersion(
   library: ProfileLibrary,
   version: ProfileRecord,
-  excluded: ProfileRecord,
+  excluded?: ProfileRecord,
 ) {
   const isCandidate = (record: ProfileRecord) =>
-    record.id !== excluded.id && library.classOf(record.id) === "visible";
+    record.id !== excluded?.id && library.classOf(record.id) === "visible";
 
   if (isCandidate(version)) {
     return version;
@@ -302,7 +305,7 @@ function findVisibleVersion(
   );
 }
 
-function collectRevisions(library: ProfileLibrary, root: ProfileRecord) {
+export function collectRevisions(library: ProfileLibrary, root: ProfileRecord) {
   const versions = new Map([[root.id, root]]);
 
   for (const version of versions.values()) {

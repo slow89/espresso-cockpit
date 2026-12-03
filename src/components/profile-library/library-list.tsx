@@ -20,7 +20,7 @@ import type { ProfileLibraryView } from "./use-profile-library";
  * A stable callback ref, so a row scrolls into view only when it becomes the selected one or
  * mounts as it (arriving at the Library, changing chip), and a refetch never moves the list.
  */
-function scrollRowIntoView(row: HTMLElement | null) {
+export function scrollRowIntoView(row: HTMLElement | null) {
   row?.scrollIntoView({ block: "nearest" });
 }
 

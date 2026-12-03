@@ -68,7 +68,7 @@ const chipMatchers: Record<LibraryChip, (record: ProfileRecord) => boolean> = {
     record.profile.beverage_type !== "espresso" && record.profile.beverage_type !== "pourover",
 };
 
-function hasRevisionMarker(record: ProfileRecord) {
+export function hasRevisionMarker(record: ProfileRecord) {
   return Boolean(record.metadata?.[REVISION_MARKER_KEY]);
 }
 
@@ -164,7 +164,7 @@ function getBundledFilename(record: ProfileRecord) {
 }
 
 /** A missing or unreadable `createdAt` sorts as the oldest. */
-function getCreatedAtMs(record: ProfileRecord) {
+export function getCreatedAtMs(record: ProfileRecord) {
   const createdAtMs = Date.parse(record.createdAt ?? "");
 
   return Number.isNaN(createdAtMs) ? -Infinity : createdAtMs;
@@ -472,7 +472,7 @@ export function describeRecord(library: ProfileLibrary, record: ProfileRecord): 
   };
 }
 
-function formatBeverageType(beverageType: string | null | undefined) {
+export function formatBeverageType(beverageType: string | null | undefined) {
   if (beverageType === "pourover") {
     return "Pour-over";
   }

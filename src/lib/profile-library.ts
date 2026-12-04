@@ -350,12 +350,13 @@ export function isLinkedRecord(link: ActiveProfileLink, record: ProfileRecord) {
   return link.record?.id === record.id;
 }
 
-function normalizeTitle(title: string | null | undefined) {
+/** The one title comparison used everywhere: trimmed, ignoring letter case. */
+export function normalizeTitle(title: string | null | undefined) {
   return title?.trim().toLowerCase() ?? "";
 }
 
 /** Compares what the machine runs: every field the Bridge hashes, less target_weight and version. */
-function runsTheSame(left: WorkflowProfile, right: WorkflowProfile) {
+export function runsTheSame(left: WorkflowProfile, right: WorkflowProfile) {
   return JSON.stringify(whatTheMachineRuns(left)) === JSON.stringify(whatTheMachineRuns(right));
 }
 
@@ -370,7 +371,7 @@ function whatTheMachineRuns(profile: WorkflowProfile) {
 }
 
 /** Sorts keys and drops nulls, so neither key order nor `exit: null` reads as a difference. */
-function canonicalize(value: unknown): unknown {
+export function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }

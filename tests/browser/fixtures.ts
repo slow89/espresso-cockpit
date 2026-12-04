@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 
-import type { WorkflowRecord } from "../../src/rest/types";
+import type { ProfileRecord, WorkflowRecord } from "../../src/rest/types";
 import { defaultGatewayScenarioId, type GatewayScenarioId } from "../gateway/scenarios";
 
 const fakeGatewayOrigin = process.env.PLAYWRIGHT_REAL_GATEWAY_URL?.trim()
@@ -35,6 +35,13 @@ interface BrowserSignals {
 
 interface AppHarness {
   advanceStep: () => Promise<void>;
+  /** Makes the fake Bridge answer the next matching request with `status` and `body`. */
+  failNext: (fault: {
+    body: unknown;
+    method: string;
+    path: string;
+    status: number;
+  }) => Promise<void>;
   gotoScenario: (options?: {
     path?: string;
     route?: string;
@@ -42,6 +49,8 @@ interface AppHarness {
   }) => Promise<void>;
   loadScenario: (scenarioId: GatewayScenarioId) => Promise<void>;
   markMetadata: (metadata: { route: string; scenarioId: GatewayScenarioId }) => void;
+  /** Every record the fake Bridge holds, hidden and deleted ones included. */
+  readProfiles: () => Promise<ProfileRecord[]>;
   readWorkflow: () => Promise<WorkflowRecord>;
 }
 
@@ -53,6 +62,9 @@ export const test = base.extend<{
     const harness: AppHarness = {
       advanceStep: async () => {
         await request.post(`${fakeGatewayOrigin}/__control/advance-step`);
+      },
+      failNext: async (fault) => {
+        await request.post(`${fakeGatewayOrigin}/__control/fail-next`, { data: fault });
       },
       gotoScenario: async ({ path, route, scenarioId = defaultGatewayScenarioId } = {}) => {
         const targetRoute = route ?? path ?? "/";
@@ -83,6 +95,13 @@ export const test = base.extend<{
           description: scenarioId,
           type: "scenario",
         });
+      },
+      readProfiles: async () => {
+        const response = await request.get(
+          `${fakeGatewayOrigin}/api/v1/profiles?includeHidden=true`,
+        );
+
+        return (await response.json()) as ProfileRecord[];
       },
       readWorkflow: async () => {
         const response = await request.get(`${fakeGatewayOrigin}/api/v1/workflow`);
@@ -178,9 +197,18 @@ export const test = base.extend<{
     }
   },
   page: async ({ page }, use) => {
+    // Clear storage on the tab's first load only, so a reload keeps what the app stored, as it
+    // does on the tablet. Session storage survives a reload, so it marks that the clear happened.
     await page.addInitScript(() => {
+      const clearedKey = "playwright-storage-cleared";
+
+      if (window.sessionStorage.getItem(clearedKey)) {
+        return;
+      }
+
       window.localStorage.clear();
       window.sessionStorage.clear();
+      window.sessionStorage.setItem(clearedKey, "true");
     });
     await use(page);
   },

@@ -3,7 +3,12 @@ import { URL } from "node:url";
 
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { machineStateChangeSchema, type MachineStateChange } from "../../src/rest/types";
+import {
+  machineStateChangeSchema,
+  profileRecordSchema,
+  type MachineStateChange,
+  type ProfileRecord,
+} from "../../src/rest/types";
 import {
   defaultGatewayScenarioId,
   gatewayScenarios,
@@ -162,6 +167,21 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (method === "POST" && path === "/__control/fail-next") {
+    const body = await readJsonBody(request);
+    const fault: GatewayRouteFault = {
+      body: body?.body ?? { error: "Injected failure" },
+      method: normalizeMethod(String(body?.method ?? "GET")),
+      once: true,
+      path: String(body?.path ?? ""),
+      status: Number(body?.status ?? 500),
+    };
+
+    runtime.activeFaults.unshift(fault);
+    sendJson(response, 200, { activeFaults: runtime.activeFaults });
+    return;
+  }
+
   if (method === "POST" && path === "/__control/advance-step") {
     const scenario = gatewayScenarios[runtime.scenarioId];
     const nextStep = scenario.steps[runtime.stepIndex];
@@ -232,6 +252,16 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
 
   if (method === "GET" && path === "/api/v1/profiles/defaults") {
     sendJson(response, 200, runtime.state.bundledManifest);
+    return;
+  }
+
+  if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+$/.test(path)) {
+    const result = updateProfileRecord(
+      decodeURIComponent(path.split("/").at(-1) ?? ""),
+      await readJsonBody(request),
+    );
+
+    sendJson(response, result.status, result.body);
     return;
   }
 
@@ -519,6 +549,68 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   sendJson(response, 404, {
     error: `Unhandled fake gateway route: ${method} ${path}`,
   });
+}
+
+/**
+ * The Bridge's `PUT /api/v1/profiles/{id}`: a full replace of the stored profile, keeping the id,
+ * `parentId`, `createdAt`, visibility, and `metadata` unless the body carries a `metadata` key.
+ * Bundled records refuse any body with a `profile`. A change to what the machine runs would move
+ * the record to a new id, which the Skin must never ask for, so the fake fails loudly instead.
+ */
+function updateProfileRecord(id: string, body: Record<string, unknown> | null) {
+  const existing = runtime.state.profiles.find((entry) => entry.id === id);
+  const invalid = (message: string) => ({
+    body: { error: "Invalid request", message: `Invalid argument(s): ${message}` },
+    status: 400,
+  });
+
+  if (!existing) {
+    return invalid(`Profile not found: ${id}`);
+  }
+
+  const hasProfile = body != null && "profile" in body;
+
+  if (hasProfile && existing.isDefault) {
+    return invalid("Cannot modify default profile content");
+  }
+
+  const profile = hasProfile ? profileRecordSchema.shape.profile.parse(body.profile) : null;
+
+  if (profile && executionFingerprint(profile) !== executionFingerprint(existing.profile)) {
+    return {
+      body: {
+        error: "Not modelled",
+        message: "The fake Bridge doesn't model a PUT that changes what the machine runs.",
+      },
+      status: 500,
+    };
+  }
+
+  const updated: ProfileRecord = {
+    ...existing,
+    ...(profile ? { profile } : {}),
+    ...(body != null && "metadata" in body
+      ? { metadata: (body.metadata as ProfileRecord["metadata"]) ?? null }
+      : {}),
+    updatedAt: new Date().toISOString(),
+  };
+
+  runtime.state.profiles = runtime.state.profiles.map((entry) =>
+    entry.id === id ? updated : entry,
+  );
+
+  return { body: updated, status: 200 };
+}
+
+/** Everything the Bridge stores for a profile apart from its title, author, and notes. */
+function executionFingerprint(profile: ProfileRecord["profile"]) {
+  const { author: _author, notes: _notes, title: _title, ...execution } = profile;
+
+  return JSON.stringify(execution, (_key, value: unknown) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)))
+      : value,
+  );
 }
 
 function applyStep(step: GatewayScenario["steps"][number]) {
@@ -877,8 +969,9 @@ function summarizeRuntime() {
 }
 
 function findRouteFault(method: GatewayRouteFault["method"], path: string) {
+  const decodedPath = decodeURIComponent(path);
   const faultIndex = runtime.activeFaults.findIndex(
-    (entry) => entry.method === method && entry.path === path,
+    (entry) => entry.method === method && entry.path === decodedPath,
   );
 
   if (faultIndex === -1) {

@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Profile authoring board</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Cockpit's own type stack and amber, on brushed steel instead of the app's cream. */
+  :root {
+    --ground: #e6e9ec;
+    --lane: #dde1e5;
+    --card: #ffffff;
+    --card-quiet: #f1f3f5;
+    --ink: #1c2228;
+    --quiet: #56606b;
+    --line: #cdd3d9;
+    --amber: #f3a31f;
+    --amber-ink: #8a5700;
+    --on-amber: #2a1a00;
+    --blue: #2f64a3;
+    --green: #2d7a4e;
+    --shadow: 0 1px 2px rgba(28, 34, 40, .06), 0 4px 14px rgba(28, 34, 40, .07);
+    --drawer-shadow: -18px 0 48px rgba(28, 34, 40, .16);
+    --sans: "Suisse Intl", "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    --display: "Canela", "Iowan Old Style", "Palatino Linotype", Palatino, serif;
+    --mono: "Berkeley Mono", "JetBrains Mono", "SF Mono", Menlo, monospace;
+    --drawer: 460px;
+    color-scheme: light;
+  }
+  /* Dark follows the system unless the viewer picked a theme, and a picked dark theme wins either way. */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #14171a;
+      --lane: #1a1e22;
+      --card: #20252a;
+      --card-quiet: #191d21;
+      --ink: #e6e9ec;
+      --quiet: #9ba4ae;
+      --line: #313840;
+      --amber-ink: #f5b548;
+      --blue: #82b2e6;
+      --green: #66c28d;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
+      --drawer-shadow: -18px 0 48px rgba(0, 0, 0, .45);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #14171a;
+    --lane: #1a1e22;
+    --card: #20252a;
+    --card-quiet: #191d21;
+    --ink: #e6e9ec;
+    --quiet: #9ba4ae;
+    --line: #313840;
+    --amber-ink: #f5b548;
+    --blue: #82b2e6;
+    --green: #66c28d;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 6px 18px rgba(0, 0, 0, .25);
+    --drawer-shadow: -18px 0 48px rgba(0, 0, 0, .45);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 400 15px/1.5 var(--sans); -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--amber-ink); outline-offset: 2px; }
+  svg { flex: none; }
+
+  .page { transition: padding-right 200ms ease-out; }
+  .board {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding-block: 36px 48px;
+    padding-left: max(40px, env(safe-area-inset-left, 0px));
+    padding-right: max(40px, env(safe-area-inset-right, 0px));
+  }
+
+  /* Header */
+  .board-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 24px; align-items: end; }
+  .board-head h1 { margin: 0; font: 600 36px/1.1 var(--display); letter-spacing: -.01em; }
+  .lede { grid-column: 1; margin: 0; max-width: 68ch; color: var(--quiet); }
+  .views { grid-column: 2; grid-row: 1 / span 2; display: inline-flex; padding: 3px; border-radius: 10px; background: var(--lane); }
+  .views button { min-height: 36px; padding: 0 16px; border-radius: 7px; font-weight: 500; color: var(--quiet); }
+  .views button:hover { color: var(--ink); }
+  .views button[aria-pressed="true"] { color: var(--ink); background: var(--card); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+
+  .tally { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 22px 0 30px; }
+  .strip { display: flex; gap: 3px; flex: 1 1 320px; max-width: 560px; }
+  .strip button { flex: 1; height: 10px; border-radius: 2px; background: var(--line); }
+  .strip button.ready { background: var(--amber); }
+  .strip button.active { background: repeating-linear-gradient(-45deg, var(--amber) 0 3px, color-mix(in srgb, var(--amber) 45%, var(--card)) 3px 6px); }
+  .strip button.done { background: var(--green); }
+  .strip button:hover { outline: 2px solid var(--ink); outline-offset: 1px; }
+  .tally p { margin: 0; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  .tally strong { color: var(--ink); font-weight: 600; }
+
+  /* Status icons */
+  .icon { width: 15px; height: 15px; }
+  .icon.ready, .icon.active { color: var(--amber-ink); }
+  .icon.blocked { color: var(--quiet); }
+  .icon.done { color: var(--green); }
+  .icon.done path { stroke: var(--card); }
+
+  /* Plan: one row per stage, threaded on a rail */
+  .stage { position: relative; padding: 0 0 30px 50px; }
+  .stage:not(:last-child)::before { content: ""; position: absolute; left: 15px; top: 36px; bottom: 4px; width: 2px; border-radius: 1px; background: var(--line); }
+  .stage.is-done:not(:last-child)::before { background: var(--green); }
+  .stage-num { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; font-weight: 600; font-variant-numeric: tabular-nums; border: 2px solid var(--line); background: var(--ground); color: var(--quiet); }
+  .stage.is-now .stage-num { border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
+  .stage.is-done .stage-num { border-color: var(--green); background: var(--green); color: var(--card); }
+  .stage-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; min-height: 32px; padding-top: 3px; margin-bottom: 12px; }
+  .stage-head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+  .stage-head p { margin: 0; color: var(--quiet); }
+  .stage.is-now .stage-head p { color: var(--amber-ink); font-weight: 600; }
+  .stage-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 12px; }
+
+  /* Status: four columns */
+  .status-cols { display: grid; grid-template-columns: repeat(4, minmax(248px, 1fr)); gap: 14px; align-items: start; overflow-x: auto; padding-bottom: 8px; }
+  .col { padding: 10px; border-radius: 14px; background: var(--lane); }
+  .col-head { display: flex; align-items: center; gap: 8px; margin: 2px 4px 12px; font-size: 15px; font-weight: 600; }
+  .col-count { margin-left: auto; min-width: 26px; padding: 1px 8px; border-radius: 99px; text-align: center; font-size: 13px; font-weight: 600; color: var(--quiet); background: var(--card-quiet); font-variant-numeric: tabular-nums; }
+  .col-cards { display: grid; gap: 10px; }
+  .col-empty { margin: 0 4px 6px; color: var(--quiet); font-size: 14px; }
+
+  /* Cards */
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 14px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--card);
+    transition: opacity 150ms, border-color 150ms, box-shadow 150ms;
+  }
+  .card.is-ready { border-color: color-mix(in srgb, var(--amber) 70%, var(--line)); box-shadow: inset 0 3px 0 var(--amber), var(--shadow); }
+  .card.is-active { box-shadow: inset 0 3px 0 color-mix(in srgb, var(--amber) 55%, var(--card)), var(--shadow); }
+  .card.is-blocked, .card.is-done { background: var(--card-quiet); }
+  .card.is-done { gap: 4px; padding-bottom: 14px; }
+  .card.is-done .card-title { color: var(--quiet); font-weight: 400; }
+  .card:hover { border-color: color-mix(in srgb, var(--ink) 35%, var(--line)); }
+  .card-open { position: absolute; inset: 0; border-radius: 12px; }
+  .card-top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--quiet); }
+  .key { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .count { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .card-title { margin: 0; font-size: 15px; line-height: 1.38; font-weight: 500; }
+  .rels { display: grid; gap: 6px; margin: 0; font-size: 13.5px; color: var(--quiet); }
+  .rel { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0; }
+  .rel > span:first-child { margin-right: 2px; }
+  .rel.is-waiting > span:first-child { color: var(--ink); font-weight: 600; }
+  .chip {
+    position: relative;
+    z-index: 1;
+    min-width: 32px;
+    height: 26px;
+    padding: 0 7px;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+    background: color-mix(in srgb, var(--ink) 9%, var(--card));
+  }
+  .chip:hover { background: color-mix(in srgb, var(--ink) 18%, var(--card)); }
+  .more { white-space: nowrap; }
+  .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: auto; padding-top: 2px; }
+  .needs-you { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600; color: var(--blue); background: color-mix(in srgb, var(--blue) 13%, var(--card)); white-space: nowrap; }
+
+  .copy {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    border: 1px solid var(--line);
+    background: var(--card);
+  }
+  .copy:hover { border-color: color-mix(in srgb, var(--ink) 40%, var(--line)); }
+  .copy.is-primary { flex: 1; border-color: var(--amber); background: var(--amber); color: var(--on-amber); }
+  .copy.is-primary:hover { background: color-mix(in srgb, var(--amber) 85%, #fff); }
+  .copy.is-copied { border-color: var(--green); background: var(--green); color: var(--card); }
+  .copy svg { width: 15px; height: 15px; }
+
+  /* Picking a ticket names its neighbours in words as well as colour. */
+  .relation { margin: -2px 0 -4px; font-size: 13px; font-weight: 600; }
+  .card.is-selected { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink), var(--shadow); }
+  .card.is-blocker { border-color: var(--amber-ink); box-shadow: inset 4px 0 0 var(--amber-ink); }
+  .card.is-blocker .relation { color: var(--amber-ink); }
+  .card.is-waits { border-color: var(--blue); box-shadow: inset 4px 0 0 var(--blue); }
+  .card.is-waits .relation { color: var(--blue); }
+  .card.is-faded { opacity: .55; }
+  .card.is-faded:hover { opacity: .8; }
+
+  /* Drawer */
+  .drawer {
+    position: fixed;
+    z-index: 10;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: min(var(--drawer), 100vw);
+    overflow-y: auto;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) max(26px, env(safe-area-inset-right, 0px)) calc(32px + env(safe-area-inset-bottom, 0px)) 26px;
+    background: var(--card);
+    border-left: 1px solid var(--line);
+    box-shadow: var(--drawer-shadow);
+    transform: translateX(104%);
+    visibility: hidden;
+    transition: transform 220ms cubic-bezier(.2, .8, .2, 1), visibility 0s 220ms;
+  }
+  .has-drawer .drawer { transform: none; visibility: visible; transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+  @media (min-width: 1100px) { .page.has-drawer { padding-right: var(--drawer); } }
+  .drawer-top { display: flex; align-items: center; gap: 10px; min-height: 36px; }
+  .state-badge { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 6px; font-size: 13px; font-weight: 600; }
+  .state-badge.ready { color: var(--on-amber); background: var(--amber); }
+  .state-badge.active { color: var(--amber-ink); background: color-mix(in srgb, var(--amber) 22%, var(--card)); }
+  .state-badge.blocked { color: var(--quiet); background: var(--card-quiet); border: 1px solid var(--line); }
+  .state-badge.done { color: var(--card); background: var(--green); }
+  .close { margin-left: auto; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 8px; color: var(--quiet); }
+  .close:hover { background: var(--card-quiet); color: var(--ink); }
+  .drawer h2 { margin: 10px 0 8px; font: 600 26px/1.2 var(--display); }
+  .drawer h2:focus { outline: none; }
+  .drawer h3 { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+  .drawer section { margin-top: 26px; }
+  .drawer p { margin: 0; }
+  .drawer strong { font-weight: 600; }
+  .drawer code { font-family: var(--mono); font-size: .9em; }
+  .drawer a { color: var(--blue); }
+  .state-line { color: var(--quiet); }
+
+  .prompt { margin-top: 20px; padding: 14px; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--amber) 55%, var(--line)); background: color-mix(in srgb, var(--amber) 7%, var(--card)); }
+  .prompt.is-quiet { border-color: var(--line); background: var(--card-quiet); }
+  .prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .prompt-head h3 { margin: 0; }
+  .prompt-head .copy { flex: none; }
+  .prompt pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.55 var(--mono); }
+  .prompt-note { margin-top: 10px !important; font-size: 13.5px; color: var(--quiet); }
+
+  .link-group + .link-group { margin-top: 16px; }
+  .link-group h4 { margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--quiet); }
+  .link-group ul { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .link-group li + li { border-top: 1px solid var(--line); }
+  .link-row { display: grid; grid-template-columns: 16px 24px minmax(0, 1fr); gap: 8px; align-items: center; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; }
+  .link-row:hover { background: var(--card-quiet); }
+  .link-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .further { margin-top: 6px !important; font-size: 13.5px; color: var(--quiet); }
+
+  .check-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .check-head span { color: var(--quiet); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; margin-bottom: 10px; border-radius: 3px; overflow: hidden; background: var(--card-quiet); border: 1px solid var(--line); }
+  .bar i { display: block; height: 100%; background: var(--green); }
+  .checks { list-style: none; margin: 0; padding: 0; font-size: 14.5px; }
+  .checks li { position: relative; padding: 5px 0 5px 26px; }
+  .checks li::before { content: ""; position: absolute; left: 1px; top: 9px; width: 14px; height: 14px; border: 1.5px solid var(--quiet); border-radius: 4px; }
+  .checks li.is-ticked { color: var(--quiet); }
+  .checks li.is-ticked::before { background: var(--green); border-color: var(--green); }
+  .spec { font-size: 14px; color: var(--quiet); overflow-wrap: anywhere; }
+  .spec + .spec { margin-top: 8px !important; }
+
+  .colophon { margin: 12px 0 0 50px; max-width: 80ch; font-size: 13.5px; color: var(--quiet); }
+  .colophon code { font-family: var(--mono); font-size: .92em; color: var(--ink); }
+  .status-view + .colophon { margin-left: 0; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  @media (max-width: 760px) {
+    .board {
+      padding-block: 22px 36px;
+      padding-left: max(16px, env(safe-area-inset-left, 0px));
+      padding-right: max(16px, env(safe-area-inset-right, 0px));
+    }
+    .board-head { grid-template-columns: minmax(0, 1fr); }
+    .board-head h1 { font-size: 30px; }
+    .views { grid-column: 1; grid-row: auto; justify-self: start; margin-top: 10px; }
+    .stage { padding-left: 42px; }
+    .stage-num { width: 28px; height: 28px; font-size: 14px; }
+    .stage:not(:last-child)::before { left: 13px; top: 32px; }
+    .stage-cards { grid-template-columns: minmax(0, 1fr); }
+    .status-cols { grid-template-columns: minmax(0, 1fr); overflow: visible; }
+    .drawer { padding: calc(16px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) calc(28px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+    .colophon { margin-left: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, .drawer, .has-drawer .drawer { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <div class="board" id="board">
+    <header class="board-head">
+      <h1>Profile authoring</h1>
+      <p class="lede" id="lede"></p>
+      <div class="views" role="group" aria-label="Arrange tickets by">
+        <button type="button" data-view="plan">Plan</button>
+        <button type="button" data-view="status">Status</button>
+      </div>
+    </header>
+
+    <div class="tally">
+      <div class="strip" id="strip" role="group" aria-label="Every ticket, in build order"></div>
+      <p id="summary"></p>
+    </div>
+
+    <main id="main"></main>
+    <p class="colophon" id="colophon"></p>
+  </div>
+</div>
+
+<aside class="drawer" id="drawer" aria-labelledby="drawer-title"></aside>
+<p class="sr-only" id="announce" aria-live="polite"></p>
+
+<script type="application/json" id="board-data">__BOARD_DATA__</script>
+<script>
+(() => {
+  const { tickets, builtAt, snapshot } = JSON.parse(document.getElementById('board-data').textContent)
+  const page = document.getElementById('page')
+  const main = document.getElementById('main')
+  const drawer = document.getElementById('drawer')
+  const announce = document.getElementById('announce')
+
+  const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const listOf = (items) => items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+
+  /* ---------- What the tickets say ---------- */
+
+  const byId = new Map(tickets.map((t) => [t.id, t]))
+  tickets.forEach((t) => { t.blocks = [] })
+  tickets.forEach((t) => t.blockedBy.forEach((b) => byId.get(b).blocks.push(t.id)))
+
+  const reach = (t, key, seen = new Set()) => {
+    t[key].forEach((id) => { if (!seen.has(id)) { seen.add(id); reach(byId.get(id), key, seen) } })
+    return seen
+  }
+  const stages = new Map()
+  const stageOf = (t) => {
+    if (!stages.has(t.id)) stages.set(t.id, t.blockedBy.length ? 1 + Math.max(...t.blockedBy.map((id) => stageOf(byId.get(id)))) : 0)
+    return stages.get(t.id)
+  }
+  const isDone = (t) => /^(done|closed|shipped|resolved|complete)/i.test(t.status) || (t.checks.length > 0 && t.checks.every((c) => c.done))
+
+  tickets.forEach((t) => {
+    t.needs = reach(t, 'blockedBy')
+    t.unlocks = reach(t, 'blocks')
+    t.stage = stageOf(t)
+    t.ticked = t.checks.filter((c) => c.done).length
+    t.human = /human/i.test(t.status)
+    t.done = isDone(t)
+  })
+  tickets.forEach((t) => {
+    t.openBlockers = t.blockedBy.filter((id) => !byId.get(id).done)
+    t.state = t.done ? 'done' : t.openBlockers.length ? 'blocked' : (t.ticked > 0 || /progress|claimed/i.test(t.status)) ? 'active' : 'ready'
+  })
+
+  const inPlanOrder = (a, b) => a.stage - b.stage || a.id.localeCompare(b.id)
+  const sorted = [...tickets].sort(inPlanOrder)
+  const stageCount = 1 + Math.max(...tickets.map((t) => t.stage))
+  const STATES = {
+    ready: { label: 'Ready to start', empty: 'Nothing can start yet.' },
+    active: { label: 'In progress', empty: 'Nothing yet. An agent marks its ticket in progress when it starts.' },
+    blocked: { label: 'Blocked', empty: 'Nothing is blocked.' },
+    done: { label: 'Done', empty: 'Tickets land here when every check is ticked.' },
+  }
+
+  /* ---------- Agent prompts ---------- */
+
+  const named = (ids) => listOf(ids.map((id) => `${id} (${byId.get(id).title})`))
+
+  function promptFor(t) {
+    const finished = t.blockedBy.filter((id) => byId.get(id).done)
+    const open = t.openBlockers
+    const one = open.length === 1
+    const parts = [
+      t.human
+        ? `Help me run ticket ${t.id} of the profile authoring plan: ${t.title}. It needs me at the machine, so you can't finish it on your own.`
+        : `Build ticket ${t.id} of the profile authoring plan: ${t.title}.`,
+      `Read the ticket first: ${t.path}` +
+        (t.specPath ? `\nThen read the parts of ${t.specPath} it names, and anything else it links to.` : ''),
+    ]
+    if (open.length) {
+      parts.push(`It waits on ${named(open)}, which ${one ? 'was' : 'were'} not done when this prompt was written. ` +
+        `Check that ${one ? 'it has' : 'they have'} landed before you start. If not, stop and tell me.`)
+    } else if (finished.length) {
+      parts.push(`${finished.length === 1 ? 'Its blocker' : 'Its blockers'}, ${named(finished)}, ${finished.length === 1 ? 'is' : 'are'} done.`)
+    }
+    parts.push(t.human
+      ? 'Prepare what you can first. Then take me through the acceptance checks one at a time: tell me what to do, wait for my result, and tick its box in the ticket file once I confirm it. ' +
+        'Set the ticket\'s Status line to in-progress when we start, and to done when every box is ticked.'
+      : 'The acceptance checks in the ticket are the definition of done. Set the ticket\'s Status line to in-progress when you start. ' +
+        'Tick each box in the ticket file once its check passes, and set the Status line to done when every box is ticked. ' +
+        'Finish with `pnpm check` passing, then tell me what changed and anything you couldn\'t verify.')
+    return parts.join('\n\n')
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text)
+      return true
+    } catch {
+      const area = Object.assign(document.createElement('textarea'), { value: text, readOnly: true })
+      area.style.cssText = 'position:fixed;top:0;left:0;opacity:0'
+      document.body.append(area)
+      area.select()
+      let copied = false
+      try { copied = document.execCommand('copy') } catch { copied = false }
+      area.remove()
+      return copied
+    }
+  }
+
+  /* ---------- Pieces ---------- */
+
+  const ICONS = {
+    ready: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/>',
+    active: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 4a4 4 0 0 1 0 8z" fill="currentColor"/>',
+    blocked: '<circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2.6 2.1"/>',
+    done: '<circle cx="8" cy="8" r="7.5" fill="currentColor"/><path d="M4.8 8.3 7 10.4l4.2-4.6" fill="none" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>',
+  }
+  const icon = (state) => `<svg class="icon ${state}" viewBox="0 0 16 16" aria-hidden="true">${ICONS[state]}</svg>`
+  const COPY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8.5" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v6.5A1.5 1.5 0 0 0 4 11h.5" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>'
+
+  const chip = (id) => `<button type="button" class="chip" data-open="${id}" title="${id} ${esc(byId.get(id).title)}" aria-label="Open ticket ${id}: ${esc(byId.get(id).title)}">${id}</button>`
+  const copyButton = (t, primary) =>
+    `<button type="button" class="copy${primary ? ' is-primary' : ''}" data-copy="${t.id}" aria-label="Copy the agent prompt for ticket ${t.id}">${COPY_ICON}<span>Copy prompt</span></button>`
+
+  /* ---------- Board ---------- */
+
+  let view = 'plan'
+  try { view = localStorage.getItem('profile-board-view') === 'status' ? 'status' : 'plan' } catch { view = 'plan' }
+  let selected = null
+
+  function relationTo(t) {
+    if (!selected || t.id === selected) return ''
+    const picked = byId.get(selected)
+    if (picked.blockedBy.includes(t.id)) return 'blocker'
+    if (picked.blocks.includes(t.id)) return 'waits'
+    return picked.needs.has(t.id) || picked.unlocks.has(t.id) ? '' : 'faded'
+  }
+
+  function cardHtml(t) {
+    const relation = relationTo(t)
+    const classes = ['card', `is-${t.state}`, t.id === selected && 'is-selected', relation && `is-${relation}`].filter(Boolean).join(' ')
+    const relationText = relation === 'blocker' ? `Blocks ${selected}` : relation === 'waits' ? `Waits on ${selected}` : ''
+    const head =
+      `<article class="${classes}" data-card="${t.id}">` +
+      `<button type="button" class="card-open" data-open="${t.id}" aria-label="Open ticket ${t.id}: ${esc(t.title)}"></button>` +
+      (relationText ? `<span class="relation">${relationText}</span>` : '') +
+      `<div class="card-top"><span class="key">${icon(t.state)}${t.id}</span>` +
+      `<span class="count">${t.state === 'done' ? 'Done' : `${t.ticked}/${t.checks.length} checks`}</span></div>` +
+      `<h3 class="card-title">${esc(t.title)}</h3>`
+    if (t.state === 'done') return `${head}</article>`
+
+    const later = t.unlocks.size - t.blocks.length
+    const rels =
+      (t.openBlockers.length ? `<p class="rel is-waiting"><span>Waiting on</span>${t.openBlockers.map(chip).join('')}</p>` : '') +
+      (t.blocks.length ? `<p class="rel"><span>Unlocks</span>${t.blocks.map(chip).join('')}${later ? `<span class="more">then ${later} more</span>` : ''}</p>` : '')
+    return head +
+      (rels ? `<div class="rels">${rels}</div>` : '') +
+      `<div class="card-actions">${copyButton(t, t.state === 'ready')}${t.human ? '<span class="needs-you">Needs you</span>' : ''}</div>` +
+      `</article>`
+  }
+
+  function stageNote(items) {
+    const open = items.filter((t) => !t.done)
+    if (!open.length) return { cls: 'is-done', text: 'Done' }
+    if (open.some((t) => t.state === 'active')) return { cls: 'is-now', text: 'In progress' }
+    if (open.some((t) => t.state === 'ready')) return { cls: 'is-now', text: 'Ready now' }
+    const waits = [...new Set(open.flatMap((t) => t.openBlockers))].sort()
+    return { cls: '', text: `After ${listOf(waits)}` }
+  }
+
+  function planHtml() {
+    return Array.from({ length: stageCount }, (_, i) => {
+      const items = sorted.filter((t) => t.stage === i)
+      const note = stageNote(items)
+      return `<section class="stage ${note.cls}" aria-labelledby="stage-${i + 1}">` +
+        `<span class="stage-num" aria-hidden="true">${i + 1}</span>` +
+        `<div class="stage-head"><h2 id="stage-${i + 1}">Stage ${i + 1}</h2><p>${esc(note.text)}</p></div>` +
+        `<div class="stage-cards">${items.map(cardHtml).join('')}</div>` +
+        `</section>`
+    }).join('')
+  }
+
+  function statusHtml() {
+    return `<div class="status-cols">${Object.entries(STATES).map(([state, { label, empty }]) => {
+      const items = sorted.filter((t) => t.state === state)
+      return `<section class="col" aria-label="${label}, ${items.length} tickets">` +
+        `<h2 class="col-head">${icon(state)}${label}<span class="col-count">${items.length}</span></h2>` +
+        (items.length ? `<div class="col-cards">${items.map(cardHtml).join('')}</div>` : `<p class="col-empty">${empty}</p>`) +
+        `</section>`
+    }).join('')}</div>`
+  }
+
+  function render() {
+    main.className = view === 'plan' ? 'plan-view' : 'status-view'
+    main.innerHTML = view === 'plan' ? planHtml() : statusHtml()
+    document.querySelectorAll('[data-view]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.view === view)))
+  }
+
+  /* ---------- Header ---------- */
+
+  const countIn = (state) => tickets.filter((t) => t.state === state).length
+  const checkTotal = tickets.reduce((n, t) => n + t.checks.length, 0)
+  const checkTicked = tickets.reduce((n, t) => n + t.ticked, 0)
+  const counts = [
+    [countIn('done'), 'done'],
+    [countIn('active'), 'in progress'],
+    [countIn('ready'), 'ready to start'],
+    [countIn('blocked'), 'blocked'],
+  ].filter(([n]) => n > 0).map(([n, words]) => `<strong>${n}</strong> ${words}`)
+  document.getElementById('summary').innerHTML = `${listOf(counts)}. ${checkTicked} of ${checkTotal} acceptance checks ticked.`
+  document.getElementById('strip').innerHTML = sorted
+    .map((t) => `<button type="button" class="${t.state}" data-open="${t.id}" title="${t.id} ${esc(t.title)}: ${STATES[t.state].label}" aria-label="Ticket ${t.id}, ${STATES[t.state].label}"></button>`)
+    .join('')
+  document.getElementById('lede').textContent =
+    `${tickets.length} tickets that build the profile editor, in ${stageCount} stages. ` +
+    `Tickets in the same stage don't depend on each other, so agents can work on them side by side.`
+
+  const built = new Date(builtAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  document.getElementById('colophon').innerHTML = snapshot
+    ? `A snapshot of the ticket files from ${esc(built)}. A ticket counts as done when every box is ticked or its status says done. ` +
+      `This page doesn't update by itself, so republish it after the tickets change.`
+    : `Built from the ticket files on ${esc(built)}. A ticket counts as done when every box is ticked or its status says done. ` +
+      `After a ticket changes, run <code>node .scratch/profile-authoring/board/build.mjs</code> and refresh.`
+
+  /* ---------- Drawer ---------- */
+
+  function stateSentence(t) {
+    if (t.state === 'done') return 'Done.'
+    if (t.state === 'active') return `In progress, with ${t.ticked} of ${t.checks.length} checks ticked.`
+    if (t.state === 'ready') return t.human ? 'Nothing blocks this. It needs you at the machine.' : 'Nothing blocks this, so an agent can start it now.'
+    const until = `Can start when ${listOf(t.openBlockers)} ${t.openBlockers.length === 1 ? 'is' : 'are'} done.`
+    return t.human ? `${until} It needs you at the machine.` : until
+  }
+
+  function linkGroup(heading, direct, all, furtherWords) {
+    const indirect = [...all].filter((id) => !direct.includes(id)).sort()
+    const rows = direct.map((id) => {
+      const t = byId.get(id)
+      return `<li><button type="button" class="link-row" data-open="${id}">${icon(t.state)}<b>${id}</b><span>${esc(t.title)}</span></button></li>`
+    }).join('')
+    return `<div class="link-group"><h4>${heading}</h4>` +
+      (direct.length ? `<ul>${rows}</ul>` : '<p class="further">Nothing.</p>') +
+      (indirect.length ? `<p class="further">${furtherWords}: ${listOf(indirect)}.</p>` : '') +
+      `</div>`
+  }
+
+  function promptHtml(t) {
+    if (t.state === 'done') {
+      return `<section class="prompt is-quiet"><h3>Agent prompt</h3><p class="prompt-note">This ticket is done, so it has no prompt.</p></section>`
+    }
+    const note = t.state === 'blocked'
+      ? `<p class="prompt-note">${listOf(t.openBlockers)} ${t.openBlockers.length === 1 ? 'isn\'t' : 'aren\'t'} done yet, so the prompt tells the agent to check first.</p>`
+      : ''
+    return `<section class="prompt${t.state === 'blocked' ? ' is-quiet' : ''}">` +
+      `<div class="prompt-head"><h3>Agent prompt</h3>${copyButton(t, t.state === 'ready')}</div>` +
+      `<pre id="prompt-text">${esc(promptFor(t))}</pre>${note}</section>`
+  }
+
+  function renderDrawer(t) {
+    const percent = t.checks.length ? (100 * t.ticked) / t.checks.length : 0
+    drawer.innerHTML =
+      `<div class="drawer-top"><span class="key">${icon(t.state)}${t.id}</span>` +
+      `<span class="state-badge ${t.state}">${STATES[t.state].label}</span>${t.human ? '<span class="needs-you">Needs you</span>' : ''}` +
+      `<button type="button" class="close" data-close aria-label="Close ticket ${t.id}">` +
+      `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3.5 3.5l9 9m0-9-9 9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button></div>` +
+      `<h2 id="drawer-title" tabindex="-1">${esc(t.title)}</h2>` +
+      `<p class="state-line">${stateSentence(t)}</p>` +
+      promptHtml(t) +
+      `<section><h3>What to build</h3><p>${t.whatHtml}</p></section>` +
+      `<section><h3>Linked tickets</h3>` +
+      linkGroup('Waits on', t.blockedBy, t.needs, 'Before those') +
+      linkGroup('Unlocks', t.blocks, t.unlocks, 'After those') +
+      `</section>` +
+      `<section><div class="check-head"><h3>Acceptance checks</h3><span>${t.ticked} of ${t.checks.length}</span></div>` +
+      `<div class="bar"><i style="width:${percent}%"></i></div>` +
+      `<ul class="checks">${t.checks.map((c) => `<li class="${c.done ? 'is-ticked' : ''}">${c.html}</li>`).join('')}</ul></section>` +
+      `<section>${t.specHtml ? `<p class="spec">${t.specHtml}</p>` : ''}<p class="spec">Ticket file: <code>${esc(t.path)}</code></p></section>`
+  }
+
+  function select(id, { focus = false } = {}) {
+    selected = id
+    page.classList.toggle('has-drawer', Boolean(id))
+    document.body.classList.toggle('has-drawer', Boolean(id))
+    if (id) {
+      renderDrawer(byId.get(id))
+      drawer.scrollTop = 0
+    }
+    render()
+    try { history.replaceState(null, '', id ? `#${id}` : location.pathname + location.search) } catch { /* sandboxed pages refuse this, and nothing depends on it */ }
+    if (!id) return
+    if (focus) drawer.querySelector('h2').focus({ preventScroll: true })
+    const card = main.querySelector(`[data-card="${id}"]`)
+    requestAnimationFrame(() => card?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' }))
+  }
+
+  function closeDrawer() {
+    const id = selected
+    select(null)
+    main.querySelector(`[data-card="${id}"] .card-open`)?.focus({ preventScroll: true })
+  }
+
+  async function copyPrompt(button) {
+    const t = byId.get(button.dataset.copy)
+    const copied = await copyText(promptFor(t))
+    if (!copied) {
+      if (selected !== t.id) select(t.id)
+      const text = document.getElementById('prompt-text')
+      if (text) getSelection().selectAllChildren(text)
+      announce.textContent = 'Copying is blocked here. The prompt is selected, so press Command C to copy it.'
+      return
+    }
+    // The board may have re-rendered, so find every button for this ticket again.
+    document.querySelectorAll(`[data-copy="${t.id}"]`).forEach((b) => {
+      b.classList.add('is-copied')
+      b.querySelector('span').textContent = 'Copied'
+      setTimeout(() => {
+        b.classList.remove('is-copied')
+        b.querySelector('span').textContent = 'Copy prompt'
+      }, 1800)
+    })
+    announce.textContent = `Copied the prompt for ticket ${t.id}.`
+  }
+
+  /* ---------- Events ---------- */
+
+  document.addEventListener('click', (event) => {
+    const target = event.target.closest('[data-open], [data-close], [data-view], [data-copy]')
+    if (!target) return
+    if (target.dataset.copy) {
+      copyPrompt(target)
+    } else if (target.dataset.view) {
+      view = target.dataset.view
+      try { localStorage.setItem('profile-board-view', view) } catch { /* the view just won't be remembered */ }
+      render()
+    } else if ('close' in target.dataset) {
+      closeDrawer()
+    } else {
+      select(target.dataset.open, { focus: target.closest('.drawer') === null && event.detail === 0 })
+    }
+  })
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && selected) closeDrawer()
+  })
+
+  const fromHash = location.hash.slice(1)
+  if (byId.has(fromHash)) select(fromHash)
+  else render()
+})()
+</script>
+</body>
+</html>

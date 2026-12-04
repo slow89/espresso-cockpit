@@ -18,6 +18,7 @@ import {
   visualizerImportResultSchema,
   visualizerPluginSettingsSchema,
   workflowRecordSchema,
+  type WorkflowProfile,
 } from "@/rest/types";
 
 export class BridgeClientError extends Error {
@@ -38,6 +39,26 @@ export function toWebSocketUrl(url: string) {
   return normalizeGatewayUrl(url).replace(/^http/i, "ws");
 }
 
+/** The Bridge's error bodies are `{error, message}`, with the detail in `message`. */
+function readErrorMessage(errorBody: string) {
+  try {
+    const parsedError = JSON.parse(errorBody) as {
+      error?: unknown;
+      message?: unknown;
+    };
+
+    for (const candidate of [parsedError.message, parsedError.error]) {
+      if (typeof candidate === "string" && candidate) {
+        return candidate;
+      }
+    }
+  } catch {
+    // A plain-text body is the message itself.
+  }
+
+  return errorBody;
+}
+
 async function parseResponse<TSchema extends z.ZodTypeAny>(
   response: Response,
   schema: TSchema,
@@ -49,22 +70,7 @@ async function parseResponse<TSchema extends z.ZodTypeAny>(
       const errorBody = await response.text();
 
       if (errorBody) {
-        try {
-          const parsedError = JSON.parse(errorBody) as {
-            error?: unknown;
-            message?: unknown;
-          };
-          const errorMessage =
-            typeof parsedError.error === "string"
-              ? parsedError.error
-              : typeof parsedError.message === "string"
-                ? parsedError.message
-                : null;
-
-          message = errorMessage ?? errorBody;
-        } catch {
-          message = errorBody;
-        }
+        message = readErrorMessage(errorBody);
       }
     }
 
@@ -91,22 +97,7 @@ async function ensureResponseOk(response: Response, fallbackMessage: string) {
     const errorBody = await response.text();
 
     if (errorBody) {
-      try {
-        const parsedError = JSON.parse(errorBody) as {
-          error?: unknown;
-          message?: unknown;
-        };
-        const errorMessage =
-          typeof parsedError.error === "string"
-            ? parsedError.error
-            : typeof parsedError.message === "string"
-              ? parsedError.message
-              : null;
-
-        message = errorMessage ?? errorBody;
-      } catch {
-        message = errorBody;
-      }
+      message = readErrorMessage(errorBody);
     }
   }
 
@@ -192,6 +183,17 @@ export function createBridgeClient(baseUrl: string) {
     },
     async getProfile(id: string) {
       return request(`/api/v1/profiles/${encodeURIComponent(id)}`, profileRecordSchema);
+    },
+    /**
+     * Replaces a record's stored profile, keeping its id, `parentId`, `createdAt`, visibility, and
+     * `metadata`. Only for title, author, and notes: a change to what the machine runs would move
+     * the record to a new id. There's deliberately no `metadata` key, which would replace it.
+     */
+    async updateProfile(id: string, profile: WorkflowProfile) {
+      return request(`/api/v1/profiles/${encodeURIComponent(id)}`, profileRecordSchema, {
+        method: "PUT",
+        body: JSON.stringify({ profile }),
+      });
     },
     async listShots() {
       return request("/api/v1/shots", shotListResponseSchema);

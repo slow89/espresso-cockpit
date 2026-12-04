@@ -8,6 +8,7 @@ import type { ProfileRecord } from "@/rest/types";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { LibraryBadge } from "./library-badge";
+import { LibraryEditAction } from "./library-edit-action";
 import { actionButtonClassName, LibraryUseAction } from "./library-use-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
@@ -54,6 +55,7 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
 
       <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
         <LibraryUseAction link={link} loaded={loaded} record={record} />
+        <LibraryEditAction record={record} />
         <Button
           className={actionButtonClassName}
           onClick={() => openHistory(record.id)}

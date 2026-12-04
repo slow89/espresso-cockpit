@@ -2,7 +2,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 
 import { createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
 import { queryClient } from "@/rest/query-client";
-import { type MachineStateChange } from "@/rest/types";
+import { type MachineStateChange, type ProfileRecord, type WorkflowProfile } from "@/rest/types";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
 
 export function getGatewayOrigin() {
@@ -188,6 +188,23 @@ export function useUpdateWorkflowMutation() {
     mutationFn: (patch: Record<string, unknown>) => getClient(gatewayOrigin).updateWorkflow(patch),
     onSuccess: (workflow) => {
       client.setQueryData(bridgeQueryKeys.workflow(gatewayOrigin), workflow);
+    },
+  });
+}
+
+/** A title, author, or notes change, written in place. The library is refetched afterwards. */
+export function useUpdateProfileMutation() {
+  const client = useQueryClient();
+  const gatewayOrigin = useGatewayOrigin();
+
+  return useMutation({
+    mutationFn: ({ id, profile }: { id: string; profile: WorkflowProfile }) =>
+      getClient(gatewayOrigin).updateProfile(id, profile),
+    onSuccess: async (written) => {
+      client.setQueryData<ProfileRecord[]>(bridgeQueryKeys.profiles(gatewayOrigin), (records) =>
+        records?.map((record) => (record.id === written.id ? written : record)),
+      );
+      await client.invalidateQueries({ queryKey: bridgeQueryKeys.profiles(gatewayOrigin) });
     },
   });
 }

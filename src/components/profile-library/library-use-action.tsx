@@ -9,7 +9,7 @@ import { useDevicesStore } from "@/stores/devices-store";
 
 import type { ProfileLibraryView } from "./use-profile-library";
 
-const actionButtonClassName =
+export const actionButtonClassName =
   "h-10 shrink-0 rounded-[3px] px-4 font-mono text-[0.74rem] uppercase tracking-[0.1em]";
 
 interface LibraryUseActionProps extends Pick<ProfileLibraryView, "link" | "loaded"> {
@@ -47,7 +47,7 @@ export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps
   }
 
   return (
-    <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
+    <>
       <Button
         className={actionButtonClassName}
         disabled={
@@ -61,10 +61,12 @@ export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps
       </Button>
 
       {blockedReason ? (
-        <p className="min-w-0 font-mono text-[0.72rem] leading-4 text-highlight">{blockedReason}</p>
+        <p className="order-last min-w-0 font-mono text-[0.72rem] leading-4 text-highlight">
+          {blockedReason}
+        </p>
       ) : null}
       {updateWorkflowMutation.error ? (
-        <p className="min-w-0 font-mono text-[0.72rem] leading-4 text-destructive">
+        <p className="order-last min-w-0 font-mono text-[0.72rem] leading-4 text-destructive">
           {updateWorkflowMutation.error.message}
         </p>
       ) : null}
@@ -102,6 +104,6 @@ export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps
           </div>
         </ModalDialog>
       ) : null}
-    </div>
+    </>
   );
 }

@@ -22,6 +22,55 @@ describe("createBridgeClient", () => {
     );
   });
 
+  it("prefers the error body's detailed message over its error label", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () =>
+        JSON.stringify({
+          error: "Invalid request",
+          message: "Invalid argument(s): Cannot modify default profile content",
+        }),
+    } as Response);
+
+    await expect(
+      createBridgeClient("http://bridge.local:8080").updateProfile("bundled", { title: "x" }),
+    ).rejects.toEqual(
+      expect.objectContaining<Partial<BridgeClientError>>({
+        message: "Invalid argument(s): Cannot modify default profile content",
+        status: 400,
+      }),
+    );
+  });
+
+  it("puts the complete profile with no metadata key to update a record in place", async () => {
+    const stored = {
+      createdAt: "2026-10-01T08:00:00.000Z",
+      id: "profile:turbo",
+      metadata: { comment: "kept" },
+      parentId: "profile:house",
+      profile: { steps: [{ pressure: 9 }], title: "Turbo bright", version: "2" },
+      visibility: "visible",
+    };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      json: async () => stored,
+      ok: true,
+      status: 200,
+    } as Response);
+
+    await expect(
+      createBridgeClient("http://bridge.local:8080").updateProfile("profile:turbo", stored.profile),
+    ).resolves.toEqual(stored);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://bridge.local:8080/api/v1/profiles/profile%3Aturbo",
+      expect.objectContaining({
+        body: JSON.stringify({ profile: stored.profile }),
+        method: "PUT",
+      }),
+    );
+  });
+
   it("falls back to plain-text REST error bodies", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: false,

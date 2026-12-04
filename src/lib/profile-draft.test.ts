@@ -1,0 +1,347 @@
+import { describe, expect, it } from "vitest";
+
+import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
+
+import {
+  describeTitleProblem,
+  editTextField,
+  findTitleProblem,
+  getSaveDecision,
+  getTextFieldLock,
+  hasUnsavedChanges,
+  openEditDraft,
+  type ProfileDraft,
+  type ProfileTextField,
+} from "./profile-draft";
+import { buildProfileLibrary, REVISION_MARKER_KEY } from "./profile-library";
+
+const steps = [
+  { exit: null, flow: 2, name: "Fill", pressure: 3, seconds: 5, temperature: 93 },
+  { flow: 2.2, name: "Pour", pressure: 8.5, seconds: 20, temperature: 93 },
+];
+
+function profile(overrides: Partial<WorkflowProfile> = {}): WorkflowProfile {
+  return {
+    author: "Decent",
+    beverage_type: "espresso",
+    legacy_field: "kept as the Bridge returned it",
+    notes: "House notes.",
+    steps,
+    target_weight: 36,
+    title: "House",
+    version: "2",
+    ...overrides,
+  };
+}
+
+function record(id: string, overrides: Partial<ProfileRecord> = {}): ProfileRecord {
+  return {
+    createdAt: "2026-10-01T08:00:00.000Z",
+    id,
+    isDefault: false,
+    metadata: {},
+    profile: profile({ title: id }),
+    visibility: "visible",
+    ...overrides,
+  };
+}
+
+const house = record("house", { profile: profile() });
+
+function draftOf(source: ProfileRecord = house) {
+  return openEditDraft(null, source);
+}
+
+function edit(current: ProfileDraft, edits: Array<[ProfileTextField, string]>) {
+  return edits.reduce((next, [field, value]) => editTextField(next, field, value), current);
+}
+
+describe("opening a draft", () => {
+  it("seeds both the base and the draft from the complete stored profile", () => {
+    const opened = draftOf();
+
+    expect(opened).toEqual({
+      base: house.profile,
+      draft: house.profile,
+      kind: "edit",
+      source: { recordId: "house", title: "House" },
+    });
+    expect(opened.draft).toHaveProperty("legacy_field");
+  });
+
+  it("resumes the waiting draft when it's of the same record", () => {
+    const waiting = edit(draftOf(), [["notes", "Changed."]]);
+
+    expect(openEditDraft(waiting, house)).toBe(waiting);
+  });
+
+  it("starts over when the waiting draft is of another record", () => {
+    const waiting = edit(draftOf(record("turbo")), [["notes", "Changed."]]);
+
+    expect(openEditDraft(waiting, house).source.recordId).toBe("house");
+  });
+});
+
+describe("unsaved changes", () => {
+  it("are none on a fresh draft", () => {
+    expect(hasUnsavedChanges(draftOf())).toBe(false);
+  });
+
+  it.each([
+    ["title", "House espresso"],
+    ["author", "Sam"],
+    ["notes", "Grind finer."],
+  ] as const)("count a changed %s", (field, value) => {
+    expect(hasUnsavedChanges(edit(draftOf(), [[field, value]]))).toBe(true);
+  });
+
+  it("don't count an edit that was undone", () => {
+    const undone = edit(draftOf(), [
+      ["notes", "Grind finer."],
+      ["notes", "House notes."],
+    ]);
+
+    expect(hasUnsavedChanges(undone)).toBe(false);
+    expect(undone.draft).toEqual(house.profile);
+  });
+
+  it("don't count typing a missing field and clearing it again", () => {
+    const bare = record("bare", { profile: profile({ author: undefined, notes: null }) });
+    const undone = edit(draftOf(bare), [
+      ["author", "Sam"],
+      ["author", ""],
+      ["notes", "x"],
+      ["notes", ""],
+    ]);
+
+    expect(hasUnsavedChanges(undone)).toBe(false);
+    expect(undone.draft.notes).toBeNull();
+    expect(undone.draft.author).toBeUndefined();
+  });
+
+  it("don't count a title retyped with spaces around it", () => {
+    expect(hasUnsavedChanges(edit(draftOf(), [["title", "  House  "]]))).toBe(false);
+  });
+
+  it("keep the base's own spacing when the title is typed back", () => {
+    const spaced = record("spaced", { profile: profile({ title: " House " }) });
+    const undone = edit(draftOf(spaced), [
+      ["title", "Other"],
+      ["title", "House"],
+    ]);
+
+    expect(undone.draft.title).toBe(" House ");
+    expect(hasUnsavedChanges(undone)).toBe(false);
+  });
+
+  it("count a title that differs only in letter case", () => {
+    expect(hasUnsavedChanges(edit(draftOf(), [["title", "HOUSE"]]))).toBe(true);
+  });
+
+  it("ignore key order and explicit nulls", () => {
+    const reordered: ProfileDraft = {
+      ...draftOf(),
+      draft: {
+        steps: steps.map(({ exit: _exit, ...step }) => step),
+        version: "2",
+        title: "House",
+        target_weight: 36,
+        notes: "House notes.",
+        legacy_field: "kept as the Bridge returned it",
+        beverage_type: "espresso",
+        author: "Decent",
+      },
+    };
+
+    expect(hasUnsavedChanges(reordered)).toBe(false);
+  });
+
+  it("count a change to a Step", () => {
+    const changed: ProfileDraft = {
+      ...draftOf(),
+      draft: profile({ steps: [steps[0]!, { ...steps[1]!, pressure: 9 }] }),
+    };
+
+    expect(hasUnsavedChanges(changed)).toBe(true);
+  });
+});
+
+describe("title rules", () => {
+  const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
+  const removed = record("removed", {
+    profile: profile({ title: "Old house" }),
+    visibility: "deleted",
+  });
+  const superseded = record("house-v1", {
+    profile: profile({ title: "First house" }),
+    visibility: "hidden",
+  });
+  const houseRevision = record("house-v2", {
+    metadata: { [REVISION_MARKER_KEY]: true },
+    parentId: "house-v1",
+    profile: profile({ title: "House v2" }),
+  });
+  const library = buildProfileLibrary([house, turbo, removed, superseded, houseRevision], []);
+
+  it.each([
+    ["an empty title", ""],
+    ["a title of spaces", "   "],
+  ])("reject %s", (_, title) => {
+    expect(findTitleProblem(library, draftOf(), title)).toEqual({ kind: "empty" });
+  });
+
+  it.each([
+    ["the same title", "House"],
+    ["the same title in another case, with spaces", "  hOUSE "],
+    ["a free title", "House espresso"],
+    ["a removed profile's title", "Old house"],
+    ["a Superseded profile's title", "first HOUSE"],
+  ])("allow %s", (_, title) => {
+    expect(findTitleProblem(library, draftOf(), title)).toBeNull();
+  });
+
+  it("reject renaming onto another visible profile's title, ignoring case and spaces", () => {
+    expect(findTitleProblem(library, draftOf(), " turbo")).toEqual({ by: turbo, kind: "taken" });
+  });
+
+  it("check only for an empty title before the library has been read", () => {
+    expect(findTitleProblem(null, draftOf(), "Turbo")).toBeNull();
+    expect(findTitleProblem(null, draftOf(), " ")).toEqual({ kind: "empty" });
+  });
+
+  it("allow keeping a title another visible profile already shares", () => {
+    const twin = record("twin", { profile: profile({ title: "house" }) });
+    const sharing = buildProfileLibrary([house, twin], []);
+
+    expect(findTitleProblem(sharing, draftOf(), "House")).toBeNull();
+    expect(findTitleProblem(sharing, draftOf(twin), "HOUSE ")).toBeNull();
+  });
+
+  it("describe each problem for the message strip", () => {
+    expect(describeTitleProblem({ kind: "empty" })).toBe("a profile needs a title");
+    expect(describeTitleProblem({ by: turbo, kind: "taken" })).toBe(
+      "another profile is titled Turbo",
+    );
+  });
+});
+
+describe("Bundled lock", () => {
+  const bundled = record("bundled", { isDefault: true, profile: profile({ title: "Londonium" }) });
+  const library = buildProfileLibrary([house, bundled], []);
+
+  it("locks the text fields of a Bundled Profile with the reason", () => {
+    expect(getTextFieldLock(library, draftOf(bundled))).toBe(
+      "A Bundled Profile's title, author, and notes unlock once something it runs has changed",
+    );
+  });
+
+  it("unlocks them once something it runs has changed", () => {
+    const changed: ProfileDraft = {
+      ...draftOf(bundled),
+      draft: { ...bundled.profile, tank_temperature: 40 },
+    };
+
+    expect(getTextFieldLock(library, changed)).toBeNull();
+  });
+
+  it("leaves the operator's profiles unlocked", () => {
+    expect(getTextFieldLock(library, draftOf())).toBeNull();
+  });
+
+  it("locks every profile's text fields until the library has been read", () => {
+    expect(getTextFieldLock(null, draftOf())).toBe(
+      "Title, author, and notes unlock once the Profile Library has been read",
+    );
+  });
+
+  it("never saves a Bundled Profile's text in place, even when edited before the lock", () => {
+    expect(getSaveDecision(library, edit(draftOf(bundled), [["notes", "x"]]))).toEqual({
+      kind: "blocked",
+      reason: "Save: a Bundled Profile's text can't change on its own",
+    });
+  });
+});
+
+describe("what Save does", () => {
+  const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
+  const library = buildProfileLibrary([house, turbo], []);
+
+  it("is blocked on a clean draft", () => {
+    expect(getSaveDecision(library, draftOf())).toEqual({
+      kind: "blocked",
+      reason: "Save: nothing has changed",
+    });
+  });
+
+  it("is blocked on an undone edit", () => {
+    const undone = edit(draftOf(), [
+      ["author", "Sam"],
+      ["author", "Decent"],
+    ]);
+
+    expect(getSaveDecision(library, undone)).toMatchObject({ kind: "blocked" });
+  });
+
+  it("waits for the Profile Library before checking titles", () => {
+    expect(getSaveDecision(null, edit(draftOf(), [["notes", "x"]]))).toEqual({
+      kind: "blocked",
+      reason: "Save: waiting for the Profile Library",
+    });
+  });
+
+  it("is blocked by a title clash it would create", () => {
+    expect(getSaveDecision(library, edit(draftOf(), [["title", "TURBO"]]))).toEqual({
+      kind: "blocked",
+      reason: "Save: another profile is titled Turbo",
+    });
+  });
+
+  it("is blocked by an empty stored title", () => {
+    const untitled = record("untitled", { profile: profile({ title: "" }) });
+
+    expect(
+      getSaveDecision(
+        buildProfileLibrary([untitled], []),
+        edit(draftOf(untitled), [["notes", "x"]]),
+      ),
+    ).toEqual({ kind: "blocked", reason: "Save: a profile needs a title" });
+  });
+
+  it("never updates in place when what the machine runs changed", () => {
+    const changed: ProfileDraft = {
+      ...edit(draftOf(), [["notes", "x"]]),
+      draft: profile({ notes: "x", tank_temperature: 40 }),
+    };
+
+    expect(getSaveDecision(library, changed)).toMatchObject({ kind: "blocked" });
+  });
+
+  it("updates in place with the complete profile and the title trimmed", () => {
+    const edited = edit(draftOf(), [
+      ["title", "  House espresso  "],
+      ["author", "Sam"],
+      ["notes", "Grind finer.  "],
+    ]);
+
+    expect(getSaveDecision(library, edited)).toEqual({
+      kind: "update-in-place",
+      profile: {
+        ...house.profile,
+        author: "Sam",
+        notes: "Grind finer.  ",
+        title: "House espresso",
+      },
+      recordId: "house",
+    });
+  });
+
+  it("trims a stored title even when only the notes changed", () => {
+    const spaced = record("spaced", { profile: profile({ title: " House " }) });
+    const decision = getSaveDecision(
+      buildProfileLibrary([spaced], []),
+      edit(draftOf(spaced), [["notes", "x"]]),
+    );
+
+    expect(decision).toMatchObject({ kind: "update-in-place", profile: { title: "House" } });
+  });
+});

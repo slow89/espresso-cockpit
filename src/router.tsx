@@ -6,6 +6,7 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  redirect,
   useRouterState,
 } from "@tanstack/react-router";
 import { Coffee, Settings2, SlidersHorizontal, TimerReset } from "lucide-react";
@@ -15,6 +16,8 @@ import { BridgeShellEffects } from "@/app/bridge-shell-effects";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { prefetchOverviewQueries, prefetchShotsQuery, prefetchWorkflowQuery } from "@/rest/queries";
+import { useProfileDraftStore } from "@/stores/profile-draft-store";
+import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 const DashboardPage = lazyRouteComponent(() => import("@/routes/dashboard-page"), "DashboardPage");
 const HistoryRoutePage = lazyRouteComponent(
@@ -23,6 +26,11 @@ const HistoryRoutePage = lazyRouteComponent(
 );
 const SettingsPage = lazyRouteComponent(() => import("@/routes/settings-page"), "SettingsPage");
 const WorkflowsPage = lazyRouteComponent(() => import("@/routes/workflows-page"), "WorkflowsPage");
+const ProfileEditorPage = lazyRouteComponent(
+  () => import("@/routes/profile-editor-page"),
+  "ProfileEditorPage",
+);
+const profileEditorPath = "/workflows/edit";
 const historySearchSchema = z.object({
   shotId: z.string().optional(),
 });
@@ -56,6 +64,29 @@ const workflowsRoute = createRoute({
   component: WorkflowsPage,
 });
 
+/**
+ * The editor names no profile: it shows the one Profile Draft, so a reload lands back on it. With
+ * no draft it falls back to the Library. The Library's selection follows the draft, so leaving by
+ * any route, Android back included, returns to the profile being edited.
+ */
+const profileEditorRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: profileEditorPath,
+  beforeLoad: ({ preload }) => {
+    const current = useProfileDraftStore.getState().current;
+
+    if (!current) {
+      throw redirect({ replace: true, to: "/workflows" });
+    }
+
+    if (!preload) {
+      useProfileLibraryUiStore.getState().selectRecord(current.source.recordId);
+    }
+  },
+  loader: prefetchWorkflowQuery,
+  component: ProfileEditorPage,
+});
+
 const historyRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/history",
@@ -70,7 +101,13 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, workflowsRoute, historyRoute, settingsRoute]);
+const routeTree = rootRoute.addChildren([
+  indexRoute,
+  workflowsRoute,
+  profileEditorRoute,
+  historyRoute,
+  settingsRoute,
+]);
 
 const router = createRouter({
   routeTree,
@@ -94,6 +131,8 @@ function RootLayout() {
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
+  // The editor fills the screen over the nav.
+  const isEditorRoute = pathname === profileEditorPath;
   const isImmersiveRoute =
     pathname === "/" ||
     pathname === "/workflows" ||
@@ -117,6 +156,7 @@ function RootLayout() {
           className={cn(
             "fixed inset-x-0 bottom-0 z-30",
             isImmersiveRoute ? "w-full px-0" : "mx-auto w-full max-w-[1400px] px-3 pb-2 md:px-5",
+            isEditorRoute && "hidden",
           )}
         >
           <div

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { ModalDialog } from "@/components/ui/modal-dialog";
@@ -9,14 +9,17 @@ import { useDevicesStore } from "@/stores/devices-store";
 
 import type { ProfileLibraryView } from "./use-profile-library";
 
-const actionButtonClassName =
+export const actionButtonClassName =
   "h-10 shrink-0 rounded-[3px] px-4 font-mono text-[0.74rem] uppercase tracking-[0.1em]";
 
 interface LibraryUseActionProps extends Pick<ProfileLibraryView, "link" | "loaded"> {
+  /** The bar's other actions, which sit after Use and before its messages. */
+  children?: ReactNode;
   record: ProfileRecord;
 }
 
-export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps) {
+/** The detail pane's action bar, led by Use. */
+export function LibraryUseAction({ children, link, loaded, record }: LibraryUseActionProps) {
   const { data: snapshot, isError: isMachineStateError } = useMachineStateQuery();
   const devices = useDevicesStore((state) => (state.connection === "live" ? state.devices : null));
   const updateWorkflowMutation = useUpdateWorkflowMutation();
@@ -47,7 +50,7 @@ export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps
   }
 
   return (
-    <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
+    <div className="flex min-h-[3.25rem] shrink-0 items-center gap-2 border-t border-border/40 px-2 py-1.5">
       <Button
         className={actionButtonClassName}
         disabled={
@@ -59,12 +62,15 @@ export function LibraryUseAction({ link, loaded, record }: LibraryUseActionProps
       >
         {action.kind === "loaded" ? "Loaded" : "Use"}
       </Button>
+      {children}
 
       {blockedReason ? (
-        <p className="min-w-0 font-mono text-[0.72rem] leading-4 text-highlight">{blockedReason}</p>
+        <p className="ml-1 min-w-0 font-mono text-[0.72rem] leading-4 text-highlight">
+          {blockedReason}
+        </p>
       ) : null}
       {updateWorkflowMutation.error ? (
-        <p className="min-w-0 font-mono text-[0.72rem] leading-4 text-destructive">
+        <p className="ml-1 min-w-0 font-mono text-[0.72rem] leading-4 text-destructive">
           {updateWorkflowMutation.error.message}
         </p>
       ) : null}

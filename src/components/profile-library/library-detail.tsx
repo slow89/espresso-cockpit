@@ -6,6 +6,7 @@ import { buildFramePreviewData } from "@/lib/workflow-frame-preview";
 import type { ProfileRecord } from "@/rest/types";
 
 import { LibraryBadge } from "./library-badge";
+import { LibraryEditAction } from "./library-edit-action";
 import { LibraryUseAction } from "./library-use-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
@@ -49,7 +50,9 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
         />
       </div>
 
-      <LibraryUseAction link={link} loaded={loaded} record={record} />
+      <LibraryUseAction link={link} loaded={loaded} record={record}>
+        <LibraryEditAction record={record} />
+      </LibraryUseAction>
     </section>
   );
 }

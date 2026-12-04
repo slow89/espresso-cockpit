@@ -307,6 +307,7 @@ function buildLibraryRecords(): ProfileRecord[] {
     }),
     operatorRecord("house-decaf", buildLibraryProfile("House decaf"), {
       createdAt: "2026-10-13T07:55:00.000Z",
+      metadata: { "another.app": { shelf: "afternoon" } },
       parentId: "house-v1",
     }),
     bundledRecord(

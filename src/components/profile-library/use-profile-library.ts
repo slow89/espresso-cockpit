@@ -19,6 +19,7 @@ export function useProfileLibrary() {
   return {
     error: profilesQuery.error,
     isPending: profilesQuery.isPending,
+    isRead: Boolean(profilesQuery.data),
     library,
     link,
     loaded,

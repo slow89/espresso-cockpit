@@ -287,6 +287,23 @@ function operatorRecord(
 }
 
 /**
+ * House as first saved. The Bridge hashes what the machine runs into the id, so a Revision never
+ * runs the same as its parent: this one is a degree cooler on every Step, with a lower Step 3.
+ */
+function buildHouseFirstPass(): ProfileRecord["profile"] {
+  return {
+    ...buildWorkflow().profile,
+    notes: "First pass.",
+    steps: [
+      { flow: 0, pressure: 0, seconds: 0, temperature: 91 },
+      { flow: 2.5, pressure: 3, seconds: 5, temperature: 92 },
+      { flow: 2.3, pressure: 8, seconds: 12, temperature: 92 },
+      { flow: 1.2, pressure: 5.5, seconds: 24, temperature: 91.5 },
+    ],
+  };
+}
+
+/**
  * One of each record the Library classifies, plus enough Bundled Profiles to make the list scroll:
  * a Revision and a Fork of an operator profile, a Revision and a Fork of a Bundled Profile, two
  * Retired Bundled versions, a Bundled Profile the operator hid, and a deleted profile with a Fork.
@@ -295,11 +312,10 @@ function buildLibraryRecords(): ProfileRecord[] {
   const workflowProfile: ProfileRecord["profile"] = { ...buildWorkflow().profile };
 
   return profileRecordListSchema.parse([
-    operatorRecord(
-      "house-v1",
-      { ...workflowProfile, notes: "First pass." },
-      { createdAt: "2026-09-02T08:10:00.000Z", visibility: "hidden" },
-    ),
+    operatorRecord("house-v1", buildHouseFirstPass(), {
+      createdAt: "2026-09-02T08:10:00.000Z",
+      visibility: "hidden",
+    }),
     operatorRecord("house-v2", workflowProfile, {
       createdAt: "2026-10-12T07:40:00.000Z",
       metadata: { [REVISION_MARKER_KEY]: true },
@@ -313,7 +329,14 @@ function buildLibraryRecords(): ProfileRecord[] {
     bundledRecord(
       "bundled-blooming",
       "blooming.json",
-      buildLibraryProfile("Blooming", { notes: "Decent's original." }),
+      buildLibraryProfile("Blooming", {
+        notes: "Decent's original.",
+        steps: [
+          { flow: 0, pressure: 0, seconds: 0, temperature: 92 },
+          { flow: 2.5, pressure: 3, seconds: 5, temperature: 93 },
+          { flow: 2.2, pressure: 9, seconds: 20, temperature: 93 },
+        ],
+      }),
       { visibility: "hidden" },
     ),
     operatorRecord("blooming-revision", buildLibraryProfile("Blooming"), {
@@ -371,6 +394,49 @@ function buildLibraryRecords(): ProfileRecord[] {
         buildLibraryProfile(`Flow profile ${label}`),
       );
     }),
+  ]);
+}
+
+/**
+ * The library plus History to read: a hidden trial branch off House's first save, and the
+ * operator's Revision of a Retired Bundled version.
+ */
+function buildHistoryRecords(): ProfileRecord[] {
+  const firstPass = buildHouseFirstPass();
+
+  return profileRecordListSchema.parse([
+    ...buildLibraryRecords(),
+    operatorRecord(
+      "house-trial",
+      {
+        ...firstPass,
+        steps: [
+          ...(firstPass.steps ?? []),
+          { flow: 1, name: "Decline", pressure: 4, seconds: 10, temperature: 91.5 },
+        ],
+      },
+      {
+        createdAt: "2026-10-05T18:20:00.000Z",
+        metadata: { [REVISION_MARKER_KEY]: true },
+        parentId: "house-v1",
+        visibility: "hidden",
+      },
+    ),
+    operatorRecord(
+      "gentle-mine",
+      buildLibraryProfile("Gentle mine", {
+        steps: [
+          { flow: 0, pressure: 0, seconds: 0, temperature: 92 },
+          { flow: 2.5, pressure: 3, seconds: 5, temperature: 93 },
+          { flow: 2.2, pressure: 8.5, seconds: 25, temperature: 93 },
+        ],
+      }),
+      {
+        createdAt: "2026-10-20T09:00:00.000Z",
+        metadata: { [REVISION_MARKER_KEY]: true },
+        parentId: "bundled-gentle-v1",
+      },
+    ),
   ]);
 }
 
@@ -993,6 +1059,17 @@ export const gatewayScenarios = {
         },
       },
     ],
+  }),
+  "workflows-history": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["workflows-history"],
+    faults: [],
+    scenarioId: "workflows-history",
+    state: buildBaseState({
+      bundledManifest: buildManifest(buildHistoryRecords(), ["rao.json"]),
+      profiles: buildHistoryRecords(),
+    }),
+    steps: [],
   }),
   "workflows-library": buildScenario({
     defaultRoute: "/workflows",

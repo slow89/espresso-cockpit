@@ -1,13 +1,15 @@
 import { useState } from "react";
 
+import { Button } from "@/components/ui/button";
 import { WorkflowFrameChart } from "@/components/workflows/workflow-frame-chart";
 import { describeRecord, isLinkedRecord } from "@/lib/profile-library";
 import { buildFramePreviewData } from "@/lib/workflow-frame-preview";
 import type { ProfileRecord } from "@/rest/types";
+import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { LibraryBadge } from "./library-badge";
 import { LibraryEditAction } from "./library-edit-action";
-import { LibraryUseAction } from "./library-use-action";
+import { actionButtonClassName, LibraryUseAction } from "./library-use-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
 interface LibraryDetailProps extends Pick<ProfileLibraryView, "library" | "link" | "loaded"> {
@@ -17,6 +19,7 @@ interface LibraryDetailProps extends Pick<ProfileLibraryView, "library" | "link"
 export function LibraryDetail({ library, link, loaded, record }: LibraryDetailProps) {
   // Temporary interaction state: the Step the chart highlights. The parent keys this by record.
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
+  const openHistory = useProfileLibraryUiStore((state) => state.openHistory);
   const description = describeRecord(library, record);
   const isLoaded = isLinkedRecord(link, record);
 
@@ -50,9 +53,19 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
         />
       </div>
 
-      <LibraryUseAction link={link} loaded={loaded} record={record}>
+      <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
+        <LibraryUseAction link={link} loaded={loaded} record={record} />
         <LibraryEditAction record={record} />
-      </LibraryUseAction>
+        <Button
+          className={actionButtonClassName}
+          onClick={() => openHistory(record.id)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          History
+        </Button>
+      </div>
     </section>
   );
 }

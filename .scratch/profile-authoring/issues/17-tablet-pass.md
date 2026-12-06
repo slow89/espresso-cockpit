@@ -6,6 +6,8 @@
 
 **Blocked by:** [05 — Every Step field and flagged stored values](05-all-step-fields-and-flags.md), [06 — Add, move, and delete Steps, and the Preinfusion divider](06-step-operations-and-divider.md), [09 — Merge changes made elsewhere](09-merge-changes-made-elsewhere.md), [15 — Clashes Cockpit can't prevent](15-tolerated-title-clashes.md), [16 — Older Bridges are read-only](16-older-bridge-read-only.md)
 
+**Issue:** [#47](https://github.com/slow89/espresso-cockpit/issues/47). Add the `in-progress` label to it when you start, and put `Closes #47` in the pull request.
+
 **Status:** ready-for-human
 
 - [ ] Redeployed to the tablet with the existing deploy workflow, on Decaid v0.8.8 or newer.

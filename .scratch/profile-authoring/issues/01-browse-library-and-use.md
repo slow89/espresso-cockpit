@@ -6,6 +6,8 @@
 
 **Blocked by:** None — can start immediately
 
+**Issue:** [#31](https://github.com/slow89/espresso-cockpit/issues/31). Add the `in-progress` label to it when you start, and put `Closes #31` in the pull request.
+
 **Status:** done
 
 - [x] The Profiles tab has a **Library | Shot setup** switch, with Library as the default. Shot setup holds today's setup controls, unchanged.

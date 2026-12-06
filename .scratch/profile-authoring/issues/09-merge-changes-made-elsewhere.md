@@ -6,6 +6,8 @@
 
 **Blocked by:** [08 — The dial-in loop](08-dial-in-loop.md)
 
+**Issue:** [#39](https://github.com/slow89/espresso-cockpit/issues/39). Add the `in-progress` label to it when you start, and put `Closes #39` in the pull request.
+
 **Status:** ready-for-agent
 
 - [ ] The source is the **Workflow** copy while the draft's profile is loaded, the library record otherwise, and nothing for New.

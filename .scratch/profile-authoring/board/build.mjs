@@ -52,6 +52,7 @@ function parseTicket(file) {
     path: relative(repoRoot, join(issuesDir, file)),
     specPath: specPathOf(field(markdown, 'Spec')),
     status: field(markdown, 'Status'),
+    issue: field(markdown, 'Issue').match(/\[#(\d+)\]\((https:[^)]+)\)/)?.slice(1, 3) ?? null,
     whatHtml: inlineMarkdown(field(markdown, 'What to build')),
     specHtml: inlineMarkdown(field(markdown, 'Spec').replace(/^\[spec\]/, '[Spec]')),
     blockedBy: [...field(markdown, 'Blocked by').matchAll(/\]\((\d+)-[^)]*\.md\)/g)].map((m) => m[1]),

@@ -6,6 +6,8 @@
 
 **Blocked by:** [02 — Open a profile in the editor and save its title, author, and notes](02-editor-title-author-notes.md)
 
+**Issue:** [#34](https://github.com/slow89/espresso-cockpit/issues/34). Add the `in-progress` label to it when you start, and put `Closes #34` in the pull request.
+
 **Status:** ready-for-agent
 
 - [ ] The left column (236px) lists Profile settings first, then one 40px row per **Step**: number, name or "Step N", and the goal in short. One **Step** is always selected, marked with an amber bar and tint. The list scrolls past about 7 rows.

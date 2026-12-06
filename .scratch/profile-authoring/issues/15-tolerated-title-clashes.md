@@ -6,6 +6,8 @@
 
 **Blocked by:** [08 — The dial-in loop](08-dial-in-loop.md), [10 — Remove and restore](10-remove-and-restore.md), [11 — Read a profile's History](11-read-history.md)
 
+**Issue:** [#45](https://github.com/slow89/espresso-cockpit/issues/45). Add the `in-progress` label to it when you start, and put `Closes #45` in the pull request.
+
 **Status:** ready-for-agent
 
 - [ ] With two or more same-title visible profiles, the **Active Profile** links to the one with the fewest changes from the **Workflow** copy, counted as lines of the change summary. Ties go to Yours over **Bundled**, then the latest `createdAt`. The link is derived, never stored.

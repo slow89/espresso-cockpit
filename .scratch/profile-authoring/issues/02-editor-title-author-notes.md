@@ -6,6 +6,8 @@
 
 **Blocked by:** [01 — Browse the Profile Library and load with Use](01-browse-library-and-use.md)
 
+**Issue:** [#32](https://github.com/slow89/espresso-cockpit/issues/32). Add the `in-progress` label to it when you start, and put `Closes #32` in the pull request.
+
 **Status:** done
 
 - [x] **Edit** in the detail pane opens a full-screen route over the nav, with a header holding **← Library**, **Brew**, the title ✎ with its badges, and **Save**.

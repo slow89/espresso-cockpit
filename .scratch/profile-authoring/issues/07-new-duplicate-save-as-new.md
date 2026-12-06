@@ -6,6 +6,8 @@
 
 **Blocked by:** [04 — Change a Step with the ruler and Save a Profile Revision](04-ruler-step-edit-and-revision.md)
 
+**Issue:** [#37](https://github.com/slow89/espresso-cockpit/issues/37). Add the `in-progress` label to it when you start, and put `Closes #37` in the pull request.
+
 **Status:** ready-for-agent
 
 - [ ] **+ New** in the list header opens a one-**Step** draft with the spec's defaults, titled "New profile" or "New profile 2". Nothing is written until Save, which sends a `POST` with no parent.

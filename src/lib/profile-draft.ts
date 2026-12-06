@@ -69,6 +69,33 @@ export function hasUnsavedChanges(current: ProfileDraft) {
 }
 
 /**
+ * The draft when it's waiting for the operator, which is only while it has unsaved changes. A clean
+ * draft stays stored, but nothing flags it or guards it.
+ */
+export function getWaitingDraft(current: ProfileDraft | null) {
+  return current && hasUnsavedChanges(current) ? current : null;
+}
+
+/** Drops every unsaved change in one go: the draft goes back to its base. */
+export function discardDraftChanges(current: ProfileDraft): ProfileDraft {
+  return { ...current, draft: current.base };
+}
+
+/**
+ * What to ask before opening `record` in the editor, or null when it can open straight away. Only a
+ * waiting draft of another profile is guarded, since opening the same one resumes its draft.
+ */
+export function getReplaceDraftQuestion(current: ProfileDraft | null, record: ProfileRecord) {
+  const waiting = getWaitingDraft(current);
+
+  if (!waiting || waiting.source.recordId === record.id) {
+    return null;
+  }
+
+  return `${getProfileTitle(waiting.draft)} has unsaved changes. Opening ${getProfileTitle(record.profile)} discards them.`;
+}
+
+/**
  * A title can't be empty, and can't take one another visible profile holds. Keeping the title the
  * profile already has is always allowed, even when another profile shares it. Clashes can't be
  * checked while `library` is null, before the Profile Library has been read.

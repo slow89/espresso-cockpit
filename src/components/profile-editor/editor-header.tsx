@@ -19,8 +19,11 @@ export interface EditorBadges {
 interface EditorHeaderProps {
   badges: EditorBadges;
   draft: WorkflowProfile;
+  /** A Save is writing the changes, so they can't be discarded. */
+  isSaving: boolean;
   isSaveDisabled: boolean;
   isTitleLocked: boolean;
+  onDiscard: () => void;
   onEditTitle: () => void;
   onSave: () => void;
 }
@@ -28,8 +31,10 @@ interface EditorHeaderProps {
 export function EditorHeader({
   badges,
   draft,
+  isSaving,
   isSaveDisabled,
   isTitleLocked,
+  onDiscard,
   onEditTitle,
   onSave,
 }: EditorHeaderProps) {
@@ -94,6 +99,18 @@ export function EditorHeader({
         {badges.isUnsaved ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
       </div>
 
+      {badges.isUnsaved ? (
+        <Button
+          className={headerButtonClassName}
+          disabled={isSaving}
+          onClick={onDiscard}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Discard changes
+        </Button>
+      ) : null}
       <Button
         className="h-10 shrink-0 rounded-[3px] px-5 font-mono text-[0.74rem] uppercase tracking-[0.1em]"
         disabled={isSaveDisabled}

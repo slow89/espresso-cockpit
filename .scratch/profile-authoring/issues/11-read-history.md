@@ -6,6 +6,8 @@
 
 **Blocked by:** [01 — Browse the Profile Library and load with Use](01-browse-library-and-use.md)
 
+**Issue:** [#41](https://github.com/slow89/espresso-cockpit/issues/41)
+
 **Status:** done
 
 - [x] **History** in the detail pane swaps the list column for the profile's versions, with the top row "← Profiles · History of *House*" and the chips hidden. ← Profiles returns with the current version selected. An open History survives leaving the tab.

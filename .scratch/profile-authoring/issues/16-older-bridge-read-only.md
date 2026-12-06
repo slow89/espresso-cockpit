@@ -6,6 +6,8 @@
 
 **Blocked by:** [03 — Find, resume, and discard a waiting draft](03-waiting-draft.md), [07 — New, Duplicate, and Save as new](07-new-duplicate-save-as-new.md), [08 — The dial-in loop](08-dial-in-loop.md), [14 — History of a removed profile and Restore this version](14-removed-history-restore-version.md)
 
+**Issue:** [#46](https://github.com/slow89/espresso-cockpit/issues/46)
+
 **Status:** ready-for-agent
 
 - [ ] Cockpit reads `version` from `GET /api/v1/info` once per **Bridge** origin, and compares the leading `major.minor.patch`, ignoring suffixes (`0.8.8+2900` is 0.8.8, and `0.9.0-beta.1` is 0.9.0). If it can't be parsed, editing stays allowed.

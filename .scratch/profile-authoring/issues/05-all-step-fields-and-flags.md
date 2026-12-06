@@ -6,6 +6,8 @@
 
 **Blocked by:** [04 — Change a Step with the ruler and Save a Profile Revision](04-ruler-step-edit-and-revision.md)
 
+**Issue:** [#35](https://github.com/slow89/espresso-cockpit/issues/35)
+
 **Status:** ready-for-agent
 
 - [ ] The panel shows four groups in four columns: **Temperature**, **Goal**, **Stop after**, and **Move on if**, with the toggles, tiles, and Off states the spec lists. Cap, Range, and the exit's value appear only when on.

@@ -6,6 +6,8 @@
 
 **Blocked by:** [04 — Change a Step with the ruler and Save a Profile Revision](04-ruler-step-edit-and-revision.md)
 
+**Issue:** [#38](https://github.com/slow89/espresso-cockpit/issues/38)
+
 **Status:** ready-for-agent
 
 - [ ] **Edit loaded** in the strip, and **Edit** on the loaded profile's detail pane, open the same draft, seeded from the **Workflow** copy so that Brew-temperature drift is carried in.

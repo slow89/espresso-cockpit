@@ -40,6 +40,14 @@ const specPathOf = (spec) => {
   return href ? relative(repoRoot, resolve(issuesDir, href)) : ''
 }
 
+// The Issue line is optional, but a malformed one would quietly drop the GitHub steps from the prompt.
+const issueOf = (file, line) => {
+  if (!line) return null
+  const match = line.match(/^\[#(\d+)\]\((https:[^)]+)\)/)
+  if (!match) throw new Error(`${file}: expected "**Issue:** [#N](https://...)"`)
+  return { number: match[1], url: match[2] }
+}
+
 function parseTicket(file) {
   const markdown = readFileSync(join(issuesDir, file), 'utf8')
   const heading = markdown.match(/^#\s+(\d+)\s+[—–-]\s+(.+)$/m)
@@ -52,6 +60,7 @@ function parseTicket(file) {
     path: relative(repoRoot, join(issuesDir, file)),
     specPath: specPathOf(field(markdown, 'Spec')),
     status: field(markdown, 'Status'),
+    issue: issueOf(file, field(markdown, 'Issue')),
     whatHtml: inlineMarkdown(field(markdown, 'What to build')),
     specHtml: inlineMarkdown(field(markdown, 'Spec').replace(/^\[spec\]/, '[Spec]')),
     blockedBy: [...field(markdown, 'Blocked by').matchAll(/\]\((\d+)-[^)]*\.md\)/g)].map((m) => m[1]),

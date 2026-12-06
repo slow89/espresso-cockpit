@@ -6,7 +6,7 @@
 
 **Blocked by:** [12 — Go back](12-go-back.md), [13 — Restore and Import never cause a title clash](13-restore-and-import-no-clash.md)
 
-**Issue:** [#44](https://github.com/slow89/espresso-cockpit/issues/44). Add the `in-progress` label to it when you start, and put `Closes #44` in the pull request.
+**Issue:** [#44](https://github.com/slow89/espresso-cockpit/issues/44)
 
 **Status:** ready-for-agent
 

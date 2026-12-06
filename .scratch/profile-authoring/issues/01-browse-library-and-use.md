@@ -6,7 +6,7 @@
 
 **Blocked by:** None — can start immediately
 
-**Issue:** [#31](https://github.com/slow89/espresso-cockpit/issues/31). Add the `in-progress` label to it when you start, and put `Closes #31` in the pull request.
+**Issue:** [#31](https://github.com/slow89/espresso-cockpit/issues/31)
 
 **Status:** done
 

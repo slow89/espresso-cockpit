@@ -6,7 +6,7 @@
 
 **Blocked by:** [02 — Open a profile in the editor and save its title, author, and notes](02-editor-title-author-notes.md)
 
-**Issue:** [#34](https://github.com/slow89/espresso-cockpit/issues/34). Add the `in-progress` label to it when you start, and put `Closes #34` in the pull request.
+**Issue:** [#34](https://github.com/slow89/espresso-cockpit/issues/34)
 
 **Status:** ready-for-agent
 

@@ -396,9 +396,12 @@
       parts.push(`${finished.length === 1 ? 'Its blocker' : 'Its blockers'}, ${named(finished)}, ${finished.length === 1 ? 'is' : 'are'} done.`)
     }
     if (t.issue) {
-      const [number] = t.issue
-      parts.push(`Its GitHub issue is #${number}. Add the \`in-progress\` label to it when you start (\`gh issue edit ${number} --add-label in-progress\`), ` +
-        `and put \`Closes #${number}\` in the pull request so merging it closes the issue.`)
+      const { number } = t.issue
+      parts.push(`Its GitHub issue is #${number}. Before you start, check it with \`gh issue view ${number}\`: if it's closed or already labelled \`in-progress\`, someone else has it, so stop and tell me. ` +
+        `Otherwise label it with \`gh issue edit ${number} --add-label in-progress\` before any other work. ` +
+        (t.human
+          ? `Close it with \`gh issue close ${number}\` once every box is ticked.`
+          : `Put \`Closes #${number}\` in the pull request, so merging it closes the issue.`))
     }
     parts.push(t.human
       ? 'Prepare what you can first. Then take me through the acceptance checks one at a time: tell me what to do, wait for my result, and tick its box in the ticket file once I confirm it. ' +
@@ -534,8 +537,8 @@
     `Tickets in the same stage don't depend on each other, so agents can work on them side by side.`
 
   const built = new Date(builtAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-  const live = 'For what\'s in progress right now, see the <a href="https://github.com/slow89/espresso-cockpit/milestone/1" target="_blank" rel="noopener">Profile authoring milestone</a> on GitHub. '
-  document.getElementById('colophon').innerHTML = live + (snapshot
+  const liveStatusNote = 'For what\'s in progress right now, see the <a href="https://github.com/slow89/espresso-cockpit/milestone/1" target="_blank" rel="noopener">Profile authoring milestone</a> on GitHub. '
+  document.getElementById('colophon').innerHTML = liveStatusNote + (snapshot
     ? `A snapshot of the ticket files from ${esc(built)}. A ticket counts as done when every box is ticked or its status says done. ` +
       `This page doesn't update by itself, so republish it after the tickets change.`
     : `Built from the ticket files on ${esc(built)}. A ticket counts as done when every box is ticked or its status says done. ` +
@@ -594,7 +597,7 @@
       `<div class="bar"><i style="width:${percent}%"></i></div>` +
       `<ul class="checks">${t.checks.map((c) => `<li class="${c.done ? 'is-ticked' : ''}">${c.html}</li>`).join('')}</ul></section>` +
       `<section>${t.specHtml ? `<p class="spec">${t.specHtml}</p>` : ''}<p class="spec">Ticket file: <code>${esc(t.path)}</code></p>` +
-      (t.issue ? `<p class="spec">GitHub issue: <a href="${esc(t.issue[1])}" target="_blank" rel="noopener">#${t.issue[0]}</a></p>` : '') +
+      (t.issue ? `<p class="spec">GitHub issue: <a href="${esc(t.issue.url)}" target="_blank" rel="noopener">#${t.issue.number}</a></p>` : '') +
       `</section>`
   }
 

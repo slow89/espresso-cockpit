@@ -6,7 +6,7 @@
 
 **Blocked by:** [10 — Remove and restore](10-remove-and-restore.md)
 
-**Issue:** [#43](https://github.com/slow89/espresso-cockpit/issues/43). Add the `in-progress` label to it when you start, and put `Closes #43` in the pull request.
+**Issue:** [#43](https://github.com/slow89/espresso-cockpit/issues/43)
 
 **Status:** ready-for-agent
 

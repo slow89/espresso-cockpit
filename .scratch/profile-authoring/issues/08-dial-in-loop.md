@@ -6,7 +6,7 @@
 
 **Blocked by:** [04 — Change a Step with the ruler and Save a Profile Revision](04-ruler-step-edit-and-revision.md)
 
-**Issue:** [#38](https://github.com/slow89/espresso-cockpit/issues/38). Add the `in-progress` label to it when you start, and put `Closes #38` in the pull request.
+**Issue:** [#38](https://github.com/slow89/espresso-cockpit/issues/38)
 
 **Status:** ready-for-agent
 

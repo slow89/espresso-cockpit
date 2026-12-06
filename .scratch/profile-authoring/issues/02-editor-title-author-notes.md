@@ -6,7 +6,7 @@
 
 **Blocked by:** [01 — Browse the Profile Library and load with Use](01-browse-library-and-use.md)
 
-**Issue:** [#32](https://github.com/slow89/espresso-cockpit/issues/32). Add the `in-progress` label to it when you start, and put `Closes #32` in the pull request.
+**Issue:** [#32](https://github.com/slow89/espresso-cockpit/issues/32)
 
 **Status:** done
 

@@ -25,6 +25,7 @@ interface ProfileEditorProps {
 export function ProfileEditor({ current }: ProfileEditorProps) {
   const view = useProfileLibrary();
   const completeSave = useProfileDraftStore((state) => state.completeSave);
+  const discardChanges = useProfileDraftStore((state) => state.discardChanges);
   const setTextField = useProfileDraftStore((state) => state.setTextField);
   const updateProfileMutation = useUpdateProfileMutation();
   // Temporary interaction state: which field the text sheet is open on.
@@ -57,8 +58,13 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       .catch(() => null);
 
     if (written) {
-      completeSave(savedFrom, written.profile);
+      completeSave(save.recordId, savedFrom, written.profile);
     }
+  }
+
+  function handleDiscard() {
+    updateProfileMutation.reset();
+    discardChanges();
   }
 
   function handleSheetDone(value: string) {
@@ -83,8 +89,10 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           isUnsaved: hasUnsavedChanges(current),
         }}
         draft={current.draft}
+        isSaving={updateProfileMutation.isPending}
         isSaveDisabled={save.kind === "blocked" || updateProfileMutation.isPending}
         isTitleLocked={Boolean(lockReason)}
+        onDiscard={handleDiscard}
         onEditTitle={() => setSheetField("title")}
         onSave={handleSave}
       />

@@ -10,6 +10,7 @@ import {
 } from "@/lib/profile-library";
 import { cn } from "@/lib/utils";
 import { getProfileTitle } from "@/lib/workflow-utils";
+import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { ImportProfileDialog } from "./import-profile-dialog";
@@ -34,6 +35,7 @@ interface LibraryListProps extends Pick<
 export function LibraryList({ error, isPending, library, link, selectedId }: LibraryListProps) {
   const chip = useProfileLibraryUiStore((state) => state.chip);
   const setChip = useProfileLibraryUiStore((state) => state.setChip);
+  const draftRecordId = useProfileDraftStore((state) => selectWaitingDraft(state)?.source.recordId);
   // Temporary interaction state: the dialog opens from here and doesn't outlive the tab.
   const [isImportOpen, setIsImportOpen] = useState(false);
   const rows = listLibraryRows(library, chip);
@@ -74,6 +76,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {rows.map((row) => (
           <LibraryListRow
+            hasDraft={draftRecordId === row.record.id}
             isLoaded={isLinkedRecord(link, row.record)}
             isSelected={selectedId === row.record.id}
             key={row.record.id}
@@ -105,12 +108,18 @@ function LibraryListEmpty({ error, isPending }: Pick<ProfileLibraryView, "error"
 }
 
 interface LibraryListRowProps {
+  hasDraft: boolean;
   isLoaded: boolean;
   isSelected: boolean;
   row: LibraryRow;
 }
 
-function LibraryListRow({ isLoaded, isSelected, row: { depth, record } }: LibraryListRowProps) {
+function LibraryListRow({
+  hasDraft,
+  isLoaded,
+  isSelected,
+  row: { depth, record },
+}: LibraryListRowProps) {
   const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
 
   return (
@@ -144,6 +153,7 @@ function LibraryListRow({ isLoaded, isSelected, row: { depth, record } }: Librar
       <span className="min-w-0 flex-1 truncate font-mono text-[0.82rem] font-semibold text-foreground">
         {getProfileTitle(record.profile)}
       </span>
+      {hasDraft ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
       {record.isDefault ? null : <LibraryBadge tone="muted">Yours</LibraryBadge>}
     </button>
   );

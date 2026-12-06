@@ -5,11 +5,13 @@ import { WorkflowFrameChart } from "@/components/workflows/workflow-frame-chart"
 import { describeRecord, isLinkedRecord } from "@/lib/profile-library";
 import { buildFramePreviewData } from "@/lib/workflow-frame-preview";
 import type { ProfileRecord } from "@/rest/types";
+import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
+import { actionButtonClassName } from "./action-button";
 import { LibraryBadge } from "./library-badge";
 import { LibraryEditAction } from "./library-edit-action";
-import { actionButtonClassName, LibraryUseAction } from "./library-use-action";
+import { LibraryUseAction } from "./library-use-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
 interface LibraryDetailProps extends Pick<ProfileLibraryView, "library" | "link" | "loaded"> {
@@ -20,6 +22,9 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
   // Temporary interaction state: the Step the chart highlights. The parent keys this by record.
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const openHistory = useProfileLibraryUiStore((state) => state.openHistory);
+  const hasDraft = useProfileDraftStore(
+    (state) => selectWaitingDraft(state)?.source.recordId === record.id,
+  );
   const description = describeRecord(library, record);
   const isLoaded = isLinkedRecord(link, record);
 
@@ -35,6 +40,7 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
           {isLoaded && link.status === "differs" ? (
             <LibraryBadge tone="warning">Differs from saved</LibraryBadge>
           ) : null}
+          {hasDraft ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
         </div>
         <p className="mt-0.5 truncate font-mono text-[0.7rem] uppercase tracking-[0.06em] text-muted-foreground">
           {description.meta}

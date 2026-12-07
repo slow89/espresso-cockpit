@@ -27,7 +27,7 @@ export type FlagLevel = "blocking" | "warning";
 
 export type FieldFlag = { level: FlagLevel; note: string };
 
-export type ProfileFlagKey = ProfileFieldKey | "steps" | "boundary";
+type ProfileFlagKey = ProfileFieldKey | "steps" | "boundary";
 
 export function flagFieldValue(spec: FieldSpec, value: number): FieldFlag | null {
   if (spec.wraps?.(value) && spec.encode) {
@@ -81,10 +81,10 @@ export function listProfileFlags(profile: WorkflowProfile) {
   }
 
   if (boundary < 0 || boundary > stepCount) {
-    flags.push({
-      flag: { level: "warning", note: "Preinfusion ends past the last Step" },
-      key: "boundary",
-    });
+    const note =
+      boundary < 0 ? "Preinfusion boundary is below 0" : "Preinfusion ends past the last Step";
+
+    flags.push({ flag: { level: "warning", note }, key: "boundary" });
   }
 
   for (const key of ["tank_temperature", "target_volume"] as const) {

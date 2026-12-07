@@ -5,7 +5,6 @@ import { getSelectedStepIndex, type ProfileDraft } from "@/lib/profile-draft";
 import { flagStepField } from "@/lib/profile-flags";
 import type { PumpAxis } from "@/lib/profile-fields";
 import {
-  capAxisOf,
   getStepName,
   isLimiterOn,
   pumpOf,
@@ -161,7 +160,7 @@ export function StepPanel({
             onChange={(choice) => handleLimiter(choice === "on")}
             options={[
               { label: "No limit", value: "off" },
-              { label: capAxisOf(step) === "flow" ? "Max flow" : "Max pressure", value: "on" },
+              { label: stepFieldSpec(step, "cap").label, value: "on" },
             ]}
             value={hasLimiter ? "on" : "off"}
           />

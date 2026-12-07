@@ -72,7 +72,7 @@ export function applyStepEdit(
     case "limiter":
       return setLimiter(step, base, memory, edit.on);
     case "exit":
-      return setExit(step, memory, edit.type);
+      return setExit(step, base, memory, edit.type);
     case "exit-condition": {
       const exit = step.exit;
 
@@ -135,12 +135,14 @@ function switchPump(step: ProfileStep, memory: StepMemory, pump: PumpAxis): Edit
     return { memory, step };
   }
 
-  const left = Object.fromEntries(Object.entries(step).filter(([key]) => GOAL_KEYS.includes(key)));
+  const leftGoal = Object.fromEntries(
+    Object.entries(step).filter(([key]) => GOAL_KEYS.includes(key)),
+  );
   const kept = Object.fromEntries(Object.entries(step).filter(([key]) => !GOAL_KEYS.includes(key)));
   const restored = memory.goals?.[pump] ?? { limiter: null, pump, [pump]: FRESH_TARGET[pump] };
 
   return {
-    memory: { ...memory, goals: remember(memory.goals, current, left) },
+    memory: { ...memory, goals: remember(memory.goals, current, leftGoal) },
     step: { ...kept, ...restored },
   };
 }
@@ -176,8 +178,17 @@ function setLimiter(
   };
 }
 
-/** Off omits `exit`, never writing 0. A type brings back its last condition and value. */
-function setExit(step: ProfileStep, memory: StepMemory, type: PumpAxis | null): EditResult {
+/**
+ * Off omits `exit`, never writing 0, except that an exit that was off when loaded comes back in its
+ * exact stored form, such as the Bridge's `exit: null`. A type brings back its last condition and
+ * value.
+ */
+function setExit(
+  step: ProfileStep,
+  base: ProfileStep | undefined,
+  memory: StepMemory,
+  type: PumpAxis | null,
+): EditResult {
   const exit = readExit(step);
 
   if ((exit?.type ?? null) === type) {
@@ -191,8 +202,12 @@ function setExit(step: ProfileStep, memory: StepMemory, type: PumpAxis | null): 
 
   if (!type) {
     const { exit: _omitted, ...rest } = step;
+    const wasOffWhenLoaded = base != null && readExit(base) == null;
 
-    return { memory: nextMemory, step: rest };
+    return {
+      memory: nextMemory,
+      step: wasOffWhenLoaded ? withStoredForm(rest, base, "exit") : rest,
+    };
   }
 
   const last = exits?.[type];

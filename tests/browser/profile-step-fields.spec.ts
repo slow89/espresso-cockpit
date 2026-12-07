@@ -11,6 +11,7 @@ import {
   stepColumns,
   stepRows,
   tile,
+  withStep,
 } from "./profile-editor-helpers";
 
 const fullModeLine = "The Bridge doesn't run weight exits in Full gateway mode.";
@@ -94,7 +95,7 @@ test.describe("Step fields", () => {
     expect(await panelOverflow(page)).toBeLessThanOrEqual(1);
     await assertTabletSizing(editor(page));
 
-    // A limiter that was off as value 0 comes back as stored, and Off omits the exit.
+    // A limiter off as value 0 and an exit off as null both come back exactly as stored.
     await choice(page, "Limit", "No limit").click();
     await choice(page, "Exit type", "Off").click();
 
@@ -113,13 +114,7 @@ test.describe("Step fields", () => {
 
     const sent = await sendSave(page);
 
-    const steps = source.profile.steps ?? [];
-    const { exit: _omitted, ...pour } = steps[1] ?? {};
-
-    expect(sent.profile).toEqual({
-      ...source.profile,
-      steps: [{ ...steps[0], pressure: 12 }, pour, steps[2]],
-    });
+    expect(sent.profile).toEqual(withStep(source.profile, 0, { pressure: 12 }));
     assertNoAppErrors(browserSignals);
   });
 
@@ -213,7 +208,6 @@ test.describe("Step fields", () => {
     await dragRuler(page, 4);
 
     const sent = await sendSave(page);
-    const { exit: _omitted, ...rise } = source.profile.steps?.[2] ?? {};
     const steps = source.profile.steps ?? [];
 
     expect(sent.profile).toEqual({
@@ -229,7 +223,7 @@ test.describe("Step fields", () => {
           weight: 2,
         },
         { ...steps[1], limiter: { range: 1, value: 0.6 } },
-        rise,
+        steps[2],
         steps[3],
       ],
     });

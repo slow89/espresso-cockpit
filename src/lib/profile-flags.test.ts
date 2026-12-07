@@ -123,6 +123,9 @@ describe("warnings", () => {
       { flag: { level: "warning", note: "Preinfusion ends past the last Step" }, key: "boundary" },
     ]);
     expect(listProfileFlags(profile({ target_volume_count_start: 1 }))).toEqual([]);
+    expect(listProfileFlags(profile({ target_volume_count_start: -1 }))[0]?.flag.note).toBe(
+      "Preinfusion boundary is below 0",
+    );
   });
 
   it("note a tank preheat or stop at volume outside its range", () => {

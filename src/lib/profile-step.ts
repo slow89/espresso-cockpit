@@ -35,7 +35,7 @@ export const STEP_FIELDS: readonly StepFieldKey[] = [
 
 export type ExitCondition = "over" | "under";
 
-export type StepExit = { condition: ExitCondition; type: PumpAxis; value: number };
+type StepExit = { condition: ExitCondition; type: PumpAxis; value: number };
 
 export function pumpOf(step: ProfileStep): PumpAxis {
   return step.pump === "flow" ? "flow" : "pressure";

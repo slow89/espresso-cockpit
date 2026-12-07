@@ -34,16 +34,13 @@ export function ValueTile({ flag, isBound, label, onBind, spec, value }: ValueTi
       aria-pressed={isBound}
       className={cn(
         "flex min-h-[44px] min-w-0 flex-col justify-center rounded-[4px] border px-2 py-0.5 text-left transition",
-        isBound
-          ? "border-highlight/80 bg-highlight/12"
-          : cn(
-              "bg-panel/80 active:bg-panel-strong/60",
-              flag?.level === "blocking"
-                ? "border-status-error-border"
-                : flag?.level === "warning"
-                  ? "border-status-warning-border"
-                  : "border-border/50",
-            ),
+        isBound ? "border-highlight/80 bg-highlight/12" : "bg-panel/80 active:bg-panel-strong/60",
+        !isBound &&
+          (flag?.level === "blocking"
+            ? "border-status-error-border"
+            : flag?.level === "warning"
+              ? "border-status-warning-border"
+              : "border-border/50"),
       )}
       data-flag={flag?.level}
       data-testid="value-tile"

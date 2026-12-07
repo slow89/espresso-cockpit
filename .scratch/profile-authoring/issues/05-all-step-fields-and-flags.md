@@ -31,7 +31,7 @@ For later tickets, and worth a look where they go beyond the spec.
 - **Blocking means the Bridge's own encoder would wrap the value.** The encoders copy reaprime's expressions (`trunc(0.5 + v × 16)` into one byte, and so on), so the thresholds land exactly on the research's 15.97 and −0.094. "Runs as" shows what that byte decodes to. Beyond the spec's table, a volume of −1 or less also blocks, since it wraps to 1023 mL.
 - **A new exit or cap starts at 0.1, and a new range at 0.6.** Turning one on binds the ruler to its tile, so the next drag sets it.
 - **Exit memory is per type.** Pressure and flow each keep their last condition and value. Switching type brings back the other type's, or starts at 0.1, keeping the current Over or Under.
-- **Off on an exit always omits the key**, even where the Bridge stored `exit: null`. Both mean no exit, and "changed" ignores nulls.
+- **Off on an exit omits the key, unless the exit was off when loaded.** Then it comes back in its stored form, usually the Bridge's `exit: null`, as a limiter does, so an undone edit sends nothing new.
 - **Weight Off saves as `null`**, as the Bridge writes it, unless the weight was already off when loaded, which keeps its stored form.
 - **Any value moved back to the base's restores its stored form**, absent keys included, for Step values, sensor, transition, beverage type, tank preheat, and stop at volume.
 - **A value outside the range snaps to the nearest limit on the first tick**, then moves from there. 16 bar goes to 12.0 one tick down and 11.9 on the next.

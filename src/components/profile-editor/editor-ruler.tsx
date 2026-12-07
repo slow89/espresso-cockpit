@@ -13,7 +13,7 @@ import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { Ruler, type RulerBinding } from "./ruler";
 
 /** The value the ruler changes: one of the selected Step's, or one of the profile's own. */
-export type RulerTarget =
+type RulerTarget =
   | { field: StepFieldKey; kind: "step" }
   | { field: ProfileFieldKey; kind: "profile" };
 

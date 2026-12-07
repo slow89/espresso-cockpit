@@ -135,6 +135,16 @@ describe("the exit", () => {
     expect(step).not.toHaveProperty("exit");
   });
 
+  it("returns to its exact stored form when it was off as loaded", () => {
+    const toggle: StepEdit[] = [
+      { kind: "exit", type: "flow" },
+      { kind: "exit", type: null },
+    ];
+
+    expect(run(rise, toggle).step).toEqual(rise);
+    expect(run(rise, toggle).step).toHaveProperty("exit", null);
+  });
+
   it("starts a new exit one step above 0", () => {
     expect(run(rise, [{ kind: "exit", type: "flow" }]).step.exit).toEqual({
       condition: "over",

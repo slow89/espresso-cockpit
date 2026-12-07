@@ -4,7 +4,7 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
 import {
   editStepName,
-  editStepValue,
+  editStep,
   editTextField,
   openEditDraft,
   type ProfileDraft,
@@ -56,7 +56,7 @@ function edit(current: ProfileDraft, edits: Array<[ProfileTextField, string]>) {
 
 /** Pour one degree cooler: a change to what the machine runs. */
 function cooler(current: ProfileDraft = draftOf()) {
-  return editStepValue(current, "s2", "temperature", 92);
+  return editStep(current, "s2", { field: "temperature", kind: "value", value: 92 });
 }
 
 describe("Bundled Profiles", () => {
@@ -87,6 +87,24 @@ describe("what Save does", () => {
       kind: "blocked",
       reason: "Save: nothing has changed",
     });
+  });
+
+  it("is blocked by a value the machine would wrap, with the reason, before anything else", () => {
+    const wrapping = record("wrapping", {
+      profile: profile({ steps: [steps[0]!, { ...steps[1]!, temperature: 130 }] }),
+    });
+
+    expect(getSaveDecision(library, draftOf(wrapping))).toEqual({
+      kind: "blocked",
+      reason: "Save: Pour's temperature runs as 2 °C",
+    });
+  });
+
+  it("allows saving with a warning", () => {
+    const hot = editStep(draftOf(), "s2", { field: "temperature", kind: "value", value: 92 });
+    const warned = { ...hot, draft: { ...hot.draft, tank_temperature: 60 } };
+
+    expect(getSaveDecision(library, warned).kind).toBe("create-revision");
   });
 
   it("is blocked on an undone edit", () => {
@@ -201,7 +219,7 @@ describe("a Profile Revision", () => {
   });
 
   it("isn't made by an edit that was undone", () => {
-    const undone = editStepValue(cooler(), "s2", "temperature", 93);
+    const undone = editStep(cooler(), "s2", { field: "temperature", kind: "value", value: 93 });
 
     expect(getSaveDecision(library, undone)).toEqual({
       kind: "blocked",

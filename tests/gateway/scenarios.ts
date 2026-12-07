@@ -529,6 +529,45 @@ function buildTwentyStepProfile(): ProfileRecord["profile"] {
 }
 
 /**
+ * A profile imported from elsewhere with values the editor wouldn't write. Soak's 16 bar wraps to 0
+ * on the machine, and its exit of 0 fires at once. Pour's 13 bar and 1200 g are past the editor's
+ * limits but run, and its limiter is off as value 0. Preinfusion ends past the last Step.
+ */
+function buildImportedProfile(): ProfileRecord["profile"] {
+  return {
+    author: "Visualizer",
+    beverage_type: "espresso",
+    notes: "Imported.",
+    steps: [
+      bridgeStep({
+        exit: { condition: "over", type: "pressure", value: 0 },
+        name: "Soak",
+        pressure: 16,
+        pump: "pressure",
+        seconds: 10,
+        temperature: 92.3,
+      }),
+      bridgeStep({
+        limiter: { range: 0.6, value: 0 },
+        name: "Pour",
+        pressure: 13,
+        pump: "pressure",
+        seconds: 30,
+        temperature: 93,
+        weight: 1200,
+      }),
+      bridgeStep({ flow: 2, name: "Hold", pump: "flow", seconds: 20, temperature: 92 }),
+    ],
+    tank_temperature: 0,
+    target_volume: 0,
+    target_volume_count_start: 4,
+    target_weight: 36,
+    title: "Imported",
+    version: "2",
+  };
+}
+
+/**
  * Profiles to edit Steps on, each a ruler move from a collision: Daily's first save is a degree
  * cooler at Decline, Ristretto rises to 9 bar, and the deleted Old daily fills half a degree warmer.
  * Plus a Bundled Profile and a profile with twenty unnamed Steps.
@@ -1201,6 +1240,21 @@ export const gatewayScenarios = {
     state: buildBaseState({
       bundledManifest: buildManifest(buildEditorRecords()),
       profiles: buildEditorRecords(),
+    }),
+    steps: [],
+  }),
+  "profile-editor-flags": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["profile-editor-flags"],
+    faults: [],
+    scenarioId: "profile-editor-flags",
+    state: buildBaseState({
+      bridgeSettings: buildBridgeSettings({ gatewayMode: "full" }),
+      bundledManifest: buildManifest(buildEditorRecords()),
+      profiles: profileRecordListSchema.parse([
+        ...buildEditorRecords(),
+        operatorRecord("imported", buildImportedProfile()),
+      ]),
     }),
     steps: [],
   }),

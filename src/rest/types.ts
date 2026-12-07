@@ -162,6 +162,16 @@ export const devicesStateSchema = z.looseObject({
   timestamp: z.string(),
 });
 
+/**
+ * A Step as the Bridge returns it. Only what's off can be null: the Bridge writes `exit`,
+ * `weight`, and `limiter` as explicit nulls. Everything else passes through as stored.
+ */
+export const profileStepSchema = z.looseObject({
+  exit: z.looseObject({}).nullish(),
+  limiter: z.looseObject({}).nullish(),
+  weight: optionalNumber,
+});
+
 export const workflowProfileSchema = z.looseObject({
   version: optionalString,
   title: optionalString,
@@ -172,12 +182,14 @@ export const workflowProfileSchema = z.looseObject({
   target_volume: optionalNumber,
   target_volume_count_start: optionalNumber,
   tank_temperature: optionalNumber,
-  steps: z.array(z.record(z.string(), z.unknown())).optional(),
+  steps: z.array(profileStepSchema).optional(),
 });
 
 export const workflowContextSchema = z.object({
   targetDoseWeight: optionalNumber,
   targetYield: optionalNumber,
+  /** Overrides the profile's Stop at volume when set. */
+  targetWaterVolume: optionalNumber,
   grinderModel: optionalString,
   grinderSetting: optionalString,
   coffeeName: optionalString,

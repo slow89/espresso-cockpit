@@ -1,20 +1,29 @@
-import { writeStepValue, type ProfileStep, type StepFieldKey } from "@/lib/profile-fields";
 import {
   canonicalize,
   normalizeTitle,
   runsTheSame,
   type ProfileLibrary,
 } from "@/lib/profile-library";
+import {
+  readBeverageType,
+  readProfileValue,
+  type BeverageType,
+  type ProfileFieldKey,
+} from "@/lib/profile-settings";
+import type { ProfileStep } from "@/lib/profile-step";
+import {
+  applyStepEdit,
+  withStoredForm,
+  type StepEdit,
+  type StepMemory,
+} from "@/lib/profile-step-edits";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
 /** The profile fields the editor's text sheet changes. */
 export type ProfileTextField = "author" | "notes" | "title";
 
-/**
- * The one Profile Draft, as the tablet stores it. Later tickets add New and Fork drafts, and the
- * rest of the per-Step state the Step editor needs.
- */
+/** The one Profile Draft, as the tablet stores it. Later tickets add New and Fork drafts. */
 export type ProfileDraft = {
   kind: "edit";
   source: { recordId: string; title: string };
@@ -26,6 +35,8 @@ export type ProfileDraft = {
   stepKeys: string[];
   /** The Step the editor shows, so Resume lands where the operator left off. */
   selectedStepKey: string;
+  /** What each Step remembers while the draft is open, by Step key. */
+  stepMemory: Record<string, StepMemory>;
 };
 
 export type TitleProblem = { kind: "empty" } | { kind: "taken"; by: ProfileRecord };
@@ -45,6 +56,7 @@ export function openEditDraft(current: ProfileDraft | null, record: ProfileRecor
     selectedStepKey: stepKeys[0] ?? "",
     source: { recordId: record.id, title: getProfileTitle(record.profile) },
     stepKeys,
+    stepMemory: {},
   };
 }
 
@@ -61,14 +73,24 @@ export function selectStep(current: ProfileDraft, stepKey: string): ProfileDraft
   return current.stepKeys.includes(stepKey) ? { ...current, selectedStepKey: stepKey } : current;
 }
 
-/** Writes one value into one Step. Every other value, in every Step, stays exactly as stored. */
-export function editStepValue(
-  current: ProfileDraft,
-  stepKey: string,
-  field: StepFieldKey,
-  value: number,
-): ProfileDraft {
-  return updateStep(current, stepKey, (step) => writeStepValue(step, field, value));
+/**
+ * Applies one edit to one Step. Every other value, in every Step, stays exactly as stored, and a
+ * value returned to the base's comes back in the base's stored form.
+ */
+export function editStep(current: ProfileDraft, stepKey: string, edit: StepEdit): ProfileDraft {
+  const step = current.draft.steps?.[current.stepKeys.indexOf(stepKey)];
+
+  if (!step) {
+    return current;
+  }
+
+  const memory = current.stepMemory[stepKey] ?? {};
+  const result = applyStepEdit(step, findBaseStep(current, stepKey), memory, edit);
+  const edited = updateStep(current, stepKey, () => result.step);
+
+  return result.memory === memory
+    ? edited
+    : { ...edited, stepMemory: { ...current.stepMemory, [stepKey]: result.memory } };
 }
 
 /**
@@ -132,6 +154,29 @@ export function editTextField(
   };
 }
 
+/** Sets Tank preheat or Stop at volume. Moving back to the base's value restores its stored form. */
+export function editProfileValue(
+  current: ProfileDraft,
+  field: ProfileFieldKey,
+  value: number,
+): ProfileDraft {
+  const draft =
+    readProfileValue(current.base, field) === value
+      ? withStoredForm(current.draft, current.base, field)
+      : { ...current.draft, [field]: value };
+
+  return { ...current, draft };
+}
+
+export function editBeverageType(current: ProfileDraft, type: BeverageType): ProfileDraft {
+  const draft =
+    readBeverageType(current.base) === type
+      ? withStoredForm(current.draft, current.base, "beverage_type")
+      : { ...current.draft, beverage_type: type };
+
+  return { ...current, draft };
+}
+
 /** Unsaved means the draft differs from its base. Key order and explicit nulls aren't changes. */
 export function hasUnsavedChanges(current: ProfileDraft) {
   return JSON.stringify(canonicalize(current.base)) !== JSON.stringify(canonicalize(current.draft));
@@ -145,9 +190,9 @@ export function getWaitingDraft(current: ProfileDraft | null) {
   return current && hasUnsavedChanges(current) ? current : null;
 }
 
-/** Drops every unsaved change in one go: the draft goes back to its base. */
+/** Drops every unsaved change in one go: the draft goes back to its base and forgets the rest. */
 export function discardDraftChanges(current: ProfileDraft): ProfileDraft {
-  return { ...current, draft: current.base };
+  return { ...current, draft: current.base, stepMemory: {} };
 }
 
 /**

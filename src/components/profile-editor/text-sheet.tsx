@@ -9,7 +9,7 @@ import {
   type ProfileDraft,
   type ProfileTextField,
 } from "@/lib/profile-draft";
-import { getStepName } from "@/lib/profile-fields";
+import { getStepName } from "@/lib/profile-step";
 import type { ProfileLibrary } from "@/lib/profile-library";
 
 /** What the text sheet is open on: a profile field, or a Step's name. */

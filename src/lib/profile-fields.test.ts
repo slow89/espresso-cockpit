@@ -1,73 +1,32 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  axisSpec,
+  fineStepAt,
   formatFieldValue,
   formatMachineHint,
-  formatStepCaption,
-  formatStepGoal,
   getMachineValue,
-  getStepName,
   listRulerTicks,
   nudgeByCoarseStep,
   offsetOnGrid,
-  readStepValue,
-  stepFieldSpec,
+  secondsSpec,
+  stopAtVolumeSpec,
+  tankPreheatSpec,
   temperatureSpec,
-  writeStepValue,
+  volumeSpec,
+  weightSpec,
+  type FieldSpec,
 } from "./profile-fields";
 
-const pressureStep = {
-  exit: null,
-  limiter: null,
-  name: "Pour",
-  pressure: 8.5,
-  pump: "pressure",
-  seconds: 6,
-  temperature: 93,
-  transition: "smooth",
-};
-const flowStep = {
-  exit: { condition: "over", type: "pressure", value: 3 },
-  flow: 4,
-  name: "Fill",
-  pump: "flow",
-  seconds: 25,
-  temperature: 92,
-};
-const pressure = stepFieldSpec(pressureStep, "target");
-const flow = stepFieldSpec(flowStep, "target");
+/** Where dragging far enough each way lands: the field's two limits. */
+function limitsOf(spec: FieldSpec, from: number) {
+  return [offsetOnGrid(spec, from, -100_000), offsetOnGrid(spec, from, 100_000)];
+}
 
-describe("Step fields", () => {
-  it("bind the target to the Step's pump mode", () => {
-    expect(pressure).toMatchObject({ label: "Target pressure", max: 12, unit: "bar" });
-    expect(flow).toMatchObject({ label: "Target flow", max: 15.9, unit: "mL/s" });
-    expect(readStepValue(flowStep, "target")).toBe(4);
-    expect(writeStepValue(flowStep, "target", 4.5)).toEqual({ ...flowStep, flow: 4.5 });
-  });
-
-  it("read a pressure Step when the pump mode is missing", () => {
-    expect(readStepValue({ flow: 2, pressure: 6 }, "target")).toBe(6);
-  });
-
-  it("show a blank name as Step N without writing it", () => {
-    expect(getStepName({ name: "  " }, 2)).toBe("Step 3");
-    expect(getStepName({}, 0)).toBe("Step 1");
-    expect(getStepName(flowStep, 0)).toBe("Fill");
-  });
-
-  it("put the goal in short for the Step list", () => {
-    expect(formatStepGoal(flowStep)).toBe("F 4.0 mL/s");
-    expect(formatStepGoal(pressureStep)).toBe("P 8.5 bar");
-  });
-
-  it("caption the goal and how the Step ends for the chart", () => {
-    expect(formatStepCaption(flowStep)).toBe("F4 P>3");
-    expect(formatStepCaption(pressureStep)).toBe("P8.5 6s");
-    expect(
-      formatStepCaption({ ...flowStep, exit: { condition: "under", type: "flow", value: 1.25 } }),
-    ).toBe("F4 F<1.25");
-  });
-});
+const pressure = axisSpec("pressure", "Target pressure");
+const flow = axisSpec("flow", "Target flow");
+const pressureExit = axisSpec("pressure", "Exit pressure", 0.1);
+const flowCap = axisSpec("flow", "Max flow", 0.1);
 
 describe("grid rounding", () => {
   it("stores a ruler edit at its grid step with no float noise", () => {
@@ -193,5 +152,129 @@ describe("ruler ticks", () => {
       [0.2, true],
       [0.3, true],
     ]);
+  });
+});
+
+describe("limits", () => {
+  it.each([
+    ["target pressure", pressure, 9, [0, 12]],
+    ["target flow", flow, 2, [0, 15.9]],
+    ["temperature", temperatureSpec, 93, [0, 105]],
+    ["max time", secondsSpec, 30, [0, 127]],
+    ["max volume", volumeSpec, 100, [0, 1023]],
+    ["weight", weightSpec, 36, [0, 1000]],
+    ["exit value", pressureExit, 3, [0.1, 12]],
+    ["cap value", flowCap, 3, [0.1, 15.9]],
+    ["tank preheat", tankPreheatSpec, 20, [0, 45]],
+    ["stop at volume", stopAtVolumeSpec, 200, [0, 2000]],
+  ] as const)("clamp %s to its range", (_name, spec, from, limits) => {
+    expect(limitsOf(spec, from)).toEqual(limits);
+  });
+
+  it.each([
+    ["target pressure", pressure, 9, 9.1, 9.5],
+    ["target flow", flow, 2, 2.1, 2.5],
+    ["temperature", temperatureSpec, 93, 93.5, 94],
+    ["max volume", volumeSpec, 100, 101, 110],
+    ["weight", weightSpec, 36, 36.1, 37],
+    ["exit value", pressureExit, 3, 3.1, 3.5],
+    ["tank preheat", tankPreheatSpec, 20, 21, 21],
+    ["stop at volume", stopAtVolumeSpec, 200, 201, 210],
+  ] as const)("move %s by its fine and coarse steps", (_name, spec, from, fine, coarse) => {
+    expect(offsetOnGrid(spec, from, 1)).toBe(fine);
+    expect(nudgeByCoarseStep(spec, from, 1)).toBe(coarse);
+  });
+
+  it("move max time in tenths below 12.75 s and whole seconds above", () => {
+    expect(offsetOnGrid(secondsSpec, 5, 1)).toBe(5.1);
+    expect(offsetOnGrid(secondsSpec, 12.6, 1)).toBe(12.7);
+    expect(offsetOnGrid(secondsSpec, 12.7, 1)).toBe(13);
+    expect(offsetOnGrid(secondsSpec, 13, 1)).toBe(14);
+    expect(offsetOnGrid(secondsSpec, 13, -1)).toBe(12.7);
+    expect(offsetOnGrid(secondsSpec, 13, -2)).toBe(12.6);
+    expect(nudgeByCoarseStep(secondsSpec, 5, 1)).toBe(6);
+    expect(nudgeByCoarseStep(secondsSpec, 12.5, 1)).toBe(13);
+    expect(nudgeByCoarseStep(secondsSpec, 30, -1)).toBe(29);
+    expect(fineStepAt(secondsSpec, 5)).toBe(0.1);
+    expect(fineStepAt(secondsSpec, 30)).toBe(1);
+  });
+
+  it("start an exit, cap, or range one step above 0, so the ruler can't make 0", () => {
+    expect(offsetOnGrid(pressureExit, 0.1, -1)).toBe(0.1);
+    expect(nudgeByCoarseStep(pressureExit, 0.4, -1)).toBe(0.1);
+    // A stored 0 snaps into range on the first tick, whichever way the ruler moves.
+    expect(offsetOnGrid(pressureExit, 0, -1)).toBe(0.1);
+    expect(offsetOnGrid(pressureExit, 0, 1)).toBe(0.1);
+    expect(offsetOnGrid(pressureExit, 0, 2)).toBe(0.2);
+  });
+
+  it("snap a stored value past the limit to the limit on the first tick, then move from there", () => {
+    expect(offsetOnGrid(pressure, 16, -1)).toBe(12);
+    expect(offsetOnGrid(pressure, 16, -2)).toBe(11.9);
+    expect(offsetOnGrid(pressure, 16, 1)).toBe(12);
+    expect(offsetOnGrid(secondsSpec, 130, -1)).toBe(127);
+    expect(offsetOnGrid(temperatureSpec, -1, 1)).toBe(0);
+    expect(nudgeByCoarseStep(pressure, 16, -1)).toBe(12);
+  });
+
+  it("show Instant and Off at 0", () => {
+    expect(formatFieldValue(secondsSpec, 0)).toBe("Instant");
+    expect(formatFieldValue(volumeSpec, 0)).toBe("Off");
+    expect(formatFieldValue(weightSpec, 0)).toBe("Off");
+    expect(formatFieldValue(tankPreheatSpec, 0)).toBe("Off");
+    expect(formatFieldValue(stopAtVolumeSpec, 0)).toBe("Off");
+  });
+
+  it("show max time to 0.1 s below 12.75 s and whole seconds above, unless stored finer", () => {
+    expect(formatFieldValue(secondsSpec, 5)).toBe("5.0");
+    expect(formatFieldValue(secondsSpec, 30)).toBe("30");
+    expect(formatFieldValue(secondsSpec, 25.5)).toBe("25.5");
+  });
+});
+
+describe("what the DE1 runs", () => {
+  it("wraps pressure and flow from 15.97 up and from -0.094 down, as the Bridge encodes them", () => {
+    expect(pressure.wraps?.(15.96)).toBe(false);
+    expect(pressure.wraps?.(15.97)).toBe(true);
+    expect(pressure.encode?.(16)).toBe(0);
+    expect(pressure.encode?.(17)).toBe(1);
+    expect(pressure.wraps?.(-0.09)).toBe(false);
+    expect(pressure.wraps?.(-0.094)).toBe(true);
+    expect(pressure.encode?.(-0.1)).toBe(15.9375);
+    expect(flow.wraps?.(13)).toBe(false);
+  });
+
+  it("wraps temperatures from 127.75 up, and any negative one", () => {
+    expect(temperatureSpec.wraps?.(127.5)).toBe(false);
+    expect(temperatureSpec.wraps?.(127.75)).toBe(true);
+    expect(temperatureSpec.encode?.(130)).toBe(2);
+    expect(temperatureSpec.wraps?.(-0.1)).toBe(true);
+    expect(temperatureSpec.encode?.(-1)).toBe(127.5);
+    expect(temperatureSpec.wraps?.(108)).toBe(false);
+  });
+
+  it("wraps volumes from 1024 up, which runs as no limit", () => {
+    expect(volumeSpec.wraps?.(1023.9)).toBe(false);
+    expect(volumeSpec.wraps?.(1024)).toBe(true);
+    expect(volumeSpec.encode?.(1024)).toBe(0);
+    expect(volumeSpec.encode?.(1500)).toBe(476);
+    expect(volumeSpec.encode?.(36.9)).toBe(36);
+  });
+
+  it("clamps max time at 127 s, but wraps a negative one", () => {
+    expect(secondsSpec.wraps?.(130)).toBe(false);
+    expect(secondsSpec.encode?.(130)).toBe(127);
+    expect(secondsSpec.encode?.(12.75)).toBe(13);
+    expect(secondsSpec.encode?.(5.25)).toBe(5.3);
+    expect(secondsSpec.wraps?.(-1)).toBe(true);
+    expect(secondsSpec.encode?.(-1)).toBe(119);
+  });
+
+  it("can't wrap a weight, a tank preheat, or a stop at volume", () => {
+    expect(weightSpec.wraps).toBeUndefined();
+    expect(tankPreheatSpec.wraps).toBeUndefined();
+    expect(stopAtVolumeSpec.wraps).toBeUndefined();
+    expect(getMachineValue(tankPreheatSpec, 40.5)).toBe(41);
+    expect(getMachineValue(weightSpec, 36.05)).toBeNull();
   });
 });

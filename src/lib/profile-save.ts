@@ -4,6 +4,7 @@ import {
   hasUnsavedChanges,
   type ProfileDraft,
 } from "@/lib/profile-draft";
+import { findBlockingProblem } from "@/lib/profile-flags";
 import { formatHistoryTime } from "@/lib/profile-history";
 import {
   collectRevisions,
@@ -39,12 +40,19 @@ export type SaveCollision = {
 /**
  * What Save would do with the draft. A change to what the machine runs saves a Profile Revision,
  * Bundled Profiles included. A change to only the title, author, or notes updates in place.
- * `library` is null until the Profile Library has been read, since titles can't be checked.
+ * `library` is null until the Profile Library has been read, since titles can't be checked. A value
+ * the machine would wrap blocks Save first, since it has to be fixed whatever else changes.
  */
 export function getSaveDecision(
   library: ProfileLibrary | null,
   current: ProfileDraft,
 ): SaveDecision {
+  const blockingProblem = findBlockingProblem(current.draft);
+
+  if (blockingProblem) {
+    return { kind: "blocked", reason: `Save: ${blockingProblem}` };
+  }
+
   if (!hasUnsavedChanges(current)) {
     return { kind: "blocked", reason: "Save: nothing has changed" };
   }

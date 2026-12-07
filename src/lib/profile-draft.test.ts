@@ -5,8 +5,10 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 import {
   describeTitleProblem,
   discardDraftChanges,
+  editBeverageType,
+  editProfileValue,
+  editStep,
   editStepName,
-  editStepValue,
   editTextField,
   findTitleProblem,
   getReplaceDraftQuestion,
@@ -73,6 +75,7 @@ describe("opening a draft", () => {
       selectedStepKey: "s1",
       source: { recordId: "house", title: "House" },
       stepKeys: ["s1", "s2"],
+      stepMemory: {},
     });
     expect(opened.draft).toHaveProperty("legacy_field");
   });
@@ -331,7 +334,7 @@ describe("editing Steps", () => {
   });
 
   it("writes one value and leaves every other value exactly as stored", () => {
-    const edited = editStepValue(draftOf(), "s2", "temperature", 92.5);
+    const edited = editStep(draftOf(), "s2", { field: "temperature", kind: "value", value: 92.5 });
 
     expect(edited.draft.steps).toEqual([steps[0], { ...steps[1], temperature: 92.5 }]);
     expect(edited.draft.steps?.[0]).toBe(steps[0]);
@@ -343,17 +346,16 @@ describe("editing Steps", () => {
     const flowStep = { flow: 4, name: "Fill", pump: "flow", seconds: 8, temperature: 93 };
     const flowing = draftOf(record("flowing", { profile: profile({ steps: [flowStep] }) }));
 
-    expect(editStepValue(flowing, "s1", "target", 4.5).draft.steps).toEqual([
-      { ...flowStep, flow: 4.5 },
-    ]);
+    expect(
+      editStep(flowing, "s1", { field: "target", kind: "value", value: 4.5 }).draft.steps,
+    ).toEqual([{ ...flowStep, flow: 4.5 }]);
   });
 
   it("counts a value moved back to where it was as no change", () => {
-    const movedBack = editStepValue(
-      editStepValue(draftOf(), "s2", "target", 9),
+    const movedBack = editStep(
+      editStep(draftOf(), "s2", { field: "target", kind: "value", value: 9 }),
       "s2",
-      "target",
-      8.5,
+      { field: "target", kind: "value", value: 8.5 },
     );
 
     expect(hasUnsavedChanges(movedBack)).toBe(false);
@@ -381,5 +383,57 @@ describe("editing Steps", () => {
 
     expect(undone.draft.steps?.[1]).not.toHaveProperty("name", "");
     expect(hasUnsavedChanges(undone)).toBe(false);
+  });
+});
+
+describe("remembered values", () => {
+  it("are kept per Step with the draft, and forgotten when its changes are discarded", () => {
+    const switched = editStep(draftOf(), "s2", { kind: "pump", pump: "flow" });
+
+    expect(switched.stepMemory.s2?.goals?.pressure).toEqual({ flow: 2.2, pressure: 8.5 });
+    expect(switched.stepMemory.s1).toBeUndefined();
+    expect(discardDraftChanges(switched).stepMemory).toEqual({});
+  });
+
+  it("bring a Step back exactly, so switching pump mode and back leaves no change", () => {
+    const back = editStep(editStep(draftOf(), "s2", { kind: "pump", pump: "flow" }), "s2", {
+      kind: "pump",
+      pump: "pressure",
+    });
+
+    expect(back.draft.steps?.[1]).toEqual(steps[1]);
+    expect(hasUnsavedChanges(back)).toBe(false);
+  });
+});
+
+describe("profile settings", () => {
+  it("set Tank preheat and Stop at volume, restoring the stored form when moved back", () => {
+    const bare = draftOf();
+    const preheated = editProfileValue(bare, "tank_temperature", 30);
+
+    expect(preheated.draft.tank_temperature).toBe(30);
+    expect(editProfileValue(preheated, "tank_temperature", 0).draft).not.toHaveProperty(
+      "tank_temperature",
+    );
+    expect(hasUnsavedChanges(editProfileValue(preheated, "tank_temperature", 0))).toBe(false);
+    expect(editProfileValue(bare, "target_volume", 200).draft.target_volume).toBe(200);
+  });
+
+  it("set the beverage type, restoring the stored form when chosen back", () => {
+    const cleaning = editBeverageType(draftOf(), "cleaning");
+
+    expect(cleaning.draft.beverage_type).toBe("cleaning");
+    expect(editBeverageType(cleaning, "espresso").draft.beverage_type).toBe("espresso");
+    expect(hasUnsavedChanges(editBeverageType(cleaning, "espresso"))).toBe(false);
+  });
+
+  it("leave target_weight and version exactly as stored", () => {
+    const edited = editBeverageType(editProfileValue(draftOf(), "target_volume", 200), "manual");
+
+    expect(edited.draft).toMatchObject({
+      legacy_field: house.profile.legacy_field,
+      target_weight: 36,
+      version: "2",
+    });
   });
 });

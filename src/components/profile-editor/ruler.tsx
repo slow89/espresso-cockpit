@@ -2,6 +2,7 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode
 import { Minus, Plus } from "lucide-react";
 
 import {
+  fineStepAt,
   formatFieldValue,
   formatMachineHint,
   getMachineValue,
@@ -95,7 +96,7 @@ export function Ruler({ binding, onChange, onNudge }: RulerProps) {
         <p className="min-w-0 truncate font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-foreground">
           {context} · {spec.label}
           <span className="ml-2 text-[0.68rem] font-medium normal-case tracking-normal text-muted-foreground">
-            drag · tick {spec.step} {spec.unit} · {spec.min}–{spec.max}
+            drag · tick {fineStepAt(spec, value)} {spec.unit} · {spec.min}–{spec.max}
           </span>
         </p>
         <p

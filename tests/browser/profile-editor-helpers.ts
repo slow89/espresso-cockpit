@@ -35,6 +35,11 @@ export async function openEditor(page: Page, title: string, action: "Edit" | "Re
   await expect(page).toHaveURL(/\/workflows\/edit$/);
 }
 
+/** The panel shows the selected Step until Profile settings is picked in the left column. */
+export async function showProfileSettings(page: Page) {
+  await button(page, "Profile settings").click();
+}
+
 /** Opens the text sheet from `opener`, replaces its text, and taps Done. */
 export async function editText(page: Page, opener: string | RegExp, text: string) {
   await editor(page).getByRole("button", { name: opener }).click();

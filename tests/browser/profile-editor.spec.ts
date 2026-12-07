@@ -12,6 +12,7 @@ import {
   libraryRow,
   messageStrip,
   openEditor,
+  showProfileSettings,
   titleButton,
 } from "./profile-editor-helpers";
 
@@ -41,6 +42,7 @@ test.describe("profile editor", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
     await editText(page, /^Edit title: /, "  Afternoon decaf  ");
+    await showProfileSettings(page);
     await editText(page, "Edit author", "Sam");
     await editText(page, "Edit notes", "Sweeter at 92 °C.\nGrind one step finer.");
 
@@ -105,12 +107,14 @@ test.describe("profile editor", () => {
     await expect(page.getByTestId("profile-library")).toBeVisible();
 
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Mid-edit.");
 
     await page.reload();
 
     await expect(page).toHaveURL(/\/workflows\/edit$/);
     await expect(titleButton(page)).toContainText("Turbo");
+    await showProfileSettings(page);
     await expect(editor(page)).toContainText("Mid-edit.");
     await expect(editor(page).getByText("Draft", { exact: true })).toBeVisible();
     await expect(button(page, "Save")).toBeEnabled();
@@ -123,6 +127,7 @@ test.describe("profile editor", () => {
     await expect(page.getByTestId("library-detail")).toContainText("Fast and bright.");
 
     await openEditor(page, "Turbo", "Resume");
+    await showProfileSettings(page);
 
     await expect(editor(page)).toContainText("Mid-edit.");
     expect(
@@ -174,6 +179,7 @@ test.describe("profile editor", () => {
     }
 
     await expect(titleButton(page)).toBeDisabled();
+    await showProfileSettings(page);
     await expect(button(page, "Edit author")).toBeDisabled();
     await expect(button(page, "Edit notes")).toBeDisabled();
     await expect(messageStrip(page)).toContainText(
@@ -213,6 +219,7 @@ test.describe("profile editor", () => {
     await expect(button(page, "Save")).toBeEnabled();
 
     await editText(page, /^Edit title: /, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit author", "Sam");
     await editText(page, "Edit author", "Decent");
 
@@ -228,6 +235,7 @@ test.describe("profile editor", () => {
     await app.gotoScenario({ route: "/workflows", scenarioId: "workflows-default" });
 
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Brighter.");
     await app.failNext({
       body: { error: "Invalid request", message: "Invalid argument(s): Profile not found" },

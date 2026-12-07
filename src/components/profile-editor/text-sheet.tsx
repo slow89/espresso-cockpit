@@ -9,9 +9,17 @@ import {
   type ProfileDraft,
   type ProfileTextField,
 } from "@/lib/profile-draft";
+import { getStepName } from "@/lib/profile-fields";
 import type { ProfileLibrary } from "@/lib/profile-library";
 
-const fieldLabels: Record<ProfileTextField, string> = {
+/** What the text sheet is open on: a profile field, or a Step's name. */
+export type SheetTarget =
+  | { kind: "profile"; field: ProfileTextField }
+  | { kind: "step-name"; stepKey: string };
+
+type TextProblem = { blocksDone: boolean; message: string };
+
+const profileFieldLabels: Record<ProfileTextField, string> = {
   author: "Author",
   notes: "Notes",
   title: "Profile title",
@@ -20,28 +28,96 @@ const fieldLabels: Record<ProfileTextField, string> = {
 const sheetButtonClassName =
   "h-10 rounded-[3px] px-4 font-mono text-[0.74rem] uppercase tracking-[0.1em]";
 
-interface TextSheetProps {
+interface EditorTextSheetProps {
   current: ProfileDraft;
-  field: ProfileTextField;
   library: ProfileLibrary | null;
   onClose: () => void;
-  onDone: (value: string) => void;
+  onDone: (text: string) => void;
+  target: SheetTarget;
+}
+
+/** The text sheet for whatever the editor opened it on. The parent keys it by target. */
+export function EditorTextSheet({
+  current,
+  library,
+  onClose,
+  onDone,
+  target,
+}: EditorTextSheetProps) {
+  if (target.kind === "step-name") {
+    const index = current.stepKeys.indexOf(target.stepKey);
+    const name = current.draft.steps?.[index]?.name;
+
+    return (
+      <TextSheet
+        initialText={typeof name === "string" ? name : ""}
+        label="Step name"
+        onClose={onClose}
+        onDone={onDone}
+        placeholder={getStepName(undefined, index)}
+      />
+    );
+  }
+
+  const { field } = target;
+
+  return (
+    <TextSheet
+      getProblem={
+        field === "title"
+          ? (text) => {
+              const problem = findTitleProblem(library, current, text);
+
+              return problem
+                ? {
+                    blocksDone: problem.kind === "empty",
+                    message: toSentence(describeTitleProblem(problem)),
+                  }
+                : null;
+            }
+          : undefined
+      }
+      initialText={current.draft[field] ?? ""}
+      isMultiline={field === "notes"}
+      label={profileFieldLabels[field]}
+      onClose={onClose}
+      onDone={onDone}
+    />
+  );
+}
+
+interface TextSheetProps {
+  /** The inline problem with the text, and whether it keeps Done disabled. */
+  getProblem?: (text: string) => TextProblem | null;
+  initialText: string;
+  isMultiline?: boolean;
+  label: string;
+  onClose: () => void;
+  onDone: (text: string) => void;
+  placeholder?: string;
 }
 
 /**
  * One sheet for every text field, anchored to the top of the screen so the soft keyboard, which
- * rises from the bottom, never covers what's being typed. The parent keys it by field.
+ * rises from the bottom, never covers what's being typed.
  */
-export function TextSheet({ current, field, library, onClose, onDone }: TextSheetProps) {
+function TextSheet({
+  getProblem,
+  initialText,
+  isMultiline = false,
+  label,
+  onClose,
+  onDone,
+  placeholder,
+}: TextSheetProps) {
   // An editable draft of the text, written to the Profile Draft only on Done.
-  const [text, setText] = useState(current.draft[field] ?? "");
-  const titleProblem = field === "title" ? findTitleProblem(library, current, text) : null;
-  const label = fieldLabels[field];
+  const [text, setText] = useState(initialText);
+  const problem = getProblem?.(text) ?? null;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (titleProblem?.kind !== "empty") {
+    if (!problem?.blocksDone) {
       onDone(text);
     }
   }
@@ -55,7 +131,7 @@ export function TextSheet({ current, field, library, onClose, onDone }: TextShee
         >
           {label}
         </label>
-        {field === "notes" ? (
+        {isMultiline ? (
           <textarea
             className="mt-2 h-28 w-full resize-none rounded-[3px] border border-border bg-background p-2 font-mono text-[0.84rem] leading-5 text-foreground outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/40"
             id="profile-text-sheet-input"
@@ -67,14 +143,15 @@ export function TextSheet({ current, field, library, onClose, onDone }: TextShee
             className="mt-2 h-11 text-[0.9rem] tracking-normal"
             id="profile-text-sheet-input"
             onChange={(event) => setText(event.target.value)}
+            placeholder={placeholder}
             value={text}
           />
         )}
         <p
           className="mt-1.5 min-h-4 font-mono text-[0.72rem] leading-4 text-highlight"
-          role={titleProblem ? "alert" : undefined}
+          role={problem ? "alert" : undefined}
         >
-          {titleProblem ? toSentence(describeTitleProblem(titleProblem)) : null}
+          {problem?.message}
         </p>
         <div className="mt-2 flex justify-end gap-2">
           <Button
@@ -88,7 +165,7 @@ export function TextSheet({ current, field, library, onClose, onDone }: TextShee
           </Button>
           <Button
             className={sheetButtonClassName}
-            disabled={titleProblem?.kind === "empty"}
+            disabled={problem?.blocksDone}
             size="sm"
             type="submit"
           >

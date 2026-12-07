@@ -1,14 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { restoreStoredDraftState, useProfileDraftStore } from "./profile-draft-store";
 
-const profile = { steps: [], title: "Turbo" };
+const storageKey = "espresso-cockpit-profile-draft";
+const profile = {
+  steps: [
+    { name: "Fill", pressure: 3, pump: "pressure", temperature: 93 },
+    { name: "Pour", pressure: 9, pump: "pressure", temperature: 93 },
+  ],
+  title: "House",
+};
 const draft = {
   base: profile,
   draft: { ...profile, notes: "Mid-edit." },
   kind: "edit",
-  source: { recordId: "profile:turbo", title: "Turbo" },
+  selectedStepKey: "s1",
+  source: { recordId: "house", title: "House" },
+  stepKeys: ["s1", "s2"],
 };
+
+function storeAs(version: number, current: unknown) {
+  localStorage.setItem(storageKey, JSON.stringify({ state: { current }, version }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  useProfileDraftStore.setState({ current: null, isDroppedDraftNoticePending: false });
+});
 
 describe("restoring the stored draft", () => {
   it("keeps a draft this build can read", () => {
@@ -40,20 +58,58 @@ describe("restoring the stored draft", () => {
       isDroppedDraftNoticePending: true,
     });
   });
+
+  it("gives a draft stored before the Step editor one key per Step", async () => {
+    const { selectedStepKey: _selected, stepKeys: _keys, ...beforeSteps } = draft;
+    storeAs(1, beforeSteps);
+
+    await useProfileDraftStore.persist.rehydrate();
+
+    expect(useProfileDraftStore.getState()).toMatchObject({
+      current: { draft: { notes: "Mid-edit." }, selectedStepKey: "s1", stepKeys: ["s1", "s2"] },
+      isDroppedDraftNoticePending: false,
+    });
+  });
+
+  it("drops a draft stored under a version it doesn't know, and owes a notice", async () => {
+    for (const version of [0, 3]) {
+      storeAs(version, draft);
+
+      await useProfileDraftStore.persist.rehydrate();
+
+      expect(useProfileDraftStore.getState()).toMatchObject({
+        current: null,
+        isDroppedDraftNoticePending: true,
+      });
+    }
+  });
 });
 
-describe("a Save that lands after the draft was replaced", () => {
-  it("leaves the other profile's draft alone", () => {
-    const allonge = {
-      base: { steps: [], title: "Allonge" },
-      draft: { steps: [], title: "Allonge" },
-      kind: "edit" as const,
-      source: { recordId: "profile:allonge", title: "Allonge" },
+describe("useProfileDraftStore", () => {
+  it("stores the selected Step with the draft", () => {
+    useProfileDraftStore.getState().editRecord({ id: "house", profile });
+    useProfileDraftStore.getState().selectStep("s2");
+
+    const stored = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as {
+      state?: { current?: { selectedStepKey?: string; stepKeys?: string[] } };
+      version?: number;
     };
 
-    useProfileDraftStore.setState({ current: allonge });
-    useProfileDraftStore.getState().completeSave("profile:turbo", draft.draft, draft.draft);
+    expect(stored.version).toBe(2);
+    expect(stored.state?.current).toMatchObject({ selectedStepKey: "s2", stepKeys: ["s1", "s2"] });
+  });
 
-    expect(useProfileDraftStore.getState().current).toBe(allonge);
+  it("leaves a draft of another profile alone when an earlier Save finishes", () => {
+    const store = useProfileDraftStore.getState();
+
+    store.editRecord({ id: "house", profile });
+    const savedFrom = useProfileDraftStore.getState().current?.draft ?? profile;
+
+    store.editRecord({ id: "turbo", profile: { ...profile, title: "Turbo" } });
+    const turboDraft = useProfileDraftStore.getState().current;
+
+    store.completeSave("house", savedFrom, { id: "house-v2", profile: { ...profile, notes: "x" } });
+
+    expect(useProfileDraftStore.getState().current).toBe(turboDraft);
   });
 });

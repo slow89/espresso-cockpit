@@ -9,6 +9,7 @@ import {
   expect,
   test,
 } from "./fixtures";
+import { button, editor, libraryRow, messageStrip, openEditor } from "./profile-editor-helpers";
 
 // The seeded dates are UTC, and the collision message shows local time.
 test.use({ timezoneId: "UTC" });
@@ -22,24 +23,6 @@ const screenshotProjects = new Set([
 ]);
 const bothVisibleMessage =
   "Saved, but the earlier version couldn't be hidden. Both versions are now visible.";
-
-function libraryRow(page: Page, title: string) {
-  return page.getByTestId("library-row").filter({
-    has: page.getByText(title, { exact: true }),
-  });
-}
-
-function editor(page: Page) {
-  return page.getByTestId("profile-editor");
-}
-
-function messageStrip(page: Page) {
-  return page.getByTestId("editor-message-strip");
-}
-
-function button(page: Page, name: string | RegExp) {
-  return page.getByRole("button", { exact: typeof name === "string", name });
-}
 
 function stepRows(page: Page) {
   return page.getByTestId("step-row");
@@ -59,15 +42,6 @@ function tile(page: Page, label: string) {
 
 function rulerValue(page: Page) {
   return page.getByTestId("ruler-value");
-}
-
-async function openEditor(page: Page, title: string) {
-  await libraryRow(page, title).click();
-  await page
-    .getByTestId("library-detail")
-    .getByRole("button", { exact: true, name: "Edit" })
-    .click();
-  await expect(page).toHaveURL(/\/workflows\/edit$/);
 }
 
 /** Drags the ruler's rail by whole ticks. Dragging left raises the value. */
@@ -471,7 +445,7 @@ test.describe("Step editor", () => {
     await expect(tile(page, "Temperature")).toContainText("93.5°C");
 
     await button(page, "Library").click();
-    await openEditor(page, "Daily");
+    await openEditor(page, "Daily", "Resume");
 
     await expect(stepHeading(page)).toHaveText("Step 4 of 4 · Decline");
   });

@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { DroppedDraftNotice } from "@/components/profile-library/dropped-draft-notice";
 import { LibraryDetail } from "@/components/profile-library/library-detail";
 import { LibraryHistoryDetail } from "@/components/profile-library/library-history-detail";
 import { LibraryHistoryList } from "@/components/profile-library/library-history-list";
@@ -21,6 +22,7 @@ export function WorkflowsPage() {
   return (
     <div className="app-shell flex flex-col overflow-hidden border-b border-border/30 bg-shell">
       <LoadedProfileStrip link={view.link} loaded={view.loaded} />
+      <DroppedDraftNotice />
 
       {segment === "library" ? (
         <ProfileLibraryPanel view={view} />

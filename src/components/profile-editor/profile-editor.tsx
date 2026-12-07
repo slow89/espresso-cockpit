@@ -28,6 +28,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const navigate = useNavigate();
   const view = useProfileLibrary();
   const completeSave = useProfileDraftStore((state) => state.completeSave);
+  const discardChanges = useProfileDraftStore((state) => state.discardChanges);
   const selectStep = useProfileDraftStore((state) => state.selectStep);
   const setStepName = useProfileDraftStore((state) => state.setStepName);
   const setTextField = useProfileDraftStore((state) => state.setTextField);
@@ -108,6 +109,11 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     }
   }
 
+  function handleDiscard() {
+    saveMutation.reset();
+    discardChanges();
+  }
+
   function handleSheetDone(text: string) {
     if (sheet?.kind === "profile") {
       setTextField(sheet.field, text);
@@ -139,8 +145,10 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           isUnsaved: hasUnsavedChanges(current),
         }}
         draft={current.draft}
+        isSaving={saveMutation.isPending}
         isSaveDisabled={save.kind === "blocked" || saveMutation.isPending}
         isTitleLocked={Boolean(lockReason)}
+        onDiscard={handleDiscard}
         onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
         onSave={handleSave}
       />

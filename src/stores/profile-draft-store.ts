@@ -4,9 +4,11 @@ import { persist } from "zustand/middleware";
 
 import {
   createStepKeys,
+  discardDraftChanges,
   editStepName,
   editStepValue,
   editTextField,
+  getWaitingDraft,
   openEditDraft,
   selectStep,
   type ProfileDraft,
@@ -25,14 +27,47 @@ const storedProfileDraftSchema = z.object({
   stepKeys: z.array(z.string()),
 });
 
+type StoredProfileDraftState = Pick<ProfileDraftState, "current" | "isDroppedDraftNoticePending">;
+
 interface ProfileDraftState {
   current: ProfileDraft | null;
+  /** A stored draft this build couldn't read was dropped, and the operator hasn't been told yet. */
+  isDroppedDraftNoticePending: boolean;
   completeSave: (sourceId: string, savedFrom: WorkflowProfile, written: ProfileRecord) => void;
+  discardChanges: () => void;
+  dismissDroppedDraftNotice: () => void;
   editRecord: (record: ProfileRecord) => void;
   selectStep: (stepKey: string) => void;
   setStepName: (stepKey: string, name: string) => void;
   setStepValue: (stepKey: string, field: StepFieldKey, value: number) => void;
   setTextField: (field: ProfileTextField, value: string) => void;
+}
+
+/**
+ * Reads what was stored under this build's version. A draft that doesn't parse is dropped rather
+ * than half-restored, and the operator is owed a notice about it until they dismiss it.
+ */
+export function restoreStoredDraftState(persisted: unknown): StoredProfileDraftState {
+  const stored = persisted as Partial<Record<keyof StoredProfileDraftState, unknown>> | undefined;
+  const parsed = storedProfileDraftSchema.safeParse(stored?.current);
+
+  return {
+    current: parsed.data ?? null,
+    isDroppedDraftNoticePending:
+      stored?.isDroppedDraftNoticePending === true || (stored?.current != null && !parsed.success),
+  };
+}
+
+/** Gives a version 1 draft one key per Step, with the first selected. */
+function addStepKeys(stored: unknown) {
+  if (typeof stored !== "object" || stored === null) {
+    return stored ?? null;
+  }
+
+  const draft = (stored as { draft?: unknown }).draft;
+  const stepKeys = createStepKeys(workflowProfileSchema.safeParse(draft).data?.steps?.length ?? 0);
+
+  return { ...stored, selectedStepKey: stepKeys[0] ?? "", stepKeys };
 }
 
 /**
@@ -47,6 +82,7 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
 
       return {
         current: null,
+        isDroppedDraftNoticePending: false,
         // The base and the source move to what the Bridge wrote, which is a new record after a
         // Revision. The draft moves too, unless it was edited while the save was in flight, in
         // which case those edits stay unsaved on top of the new base. A draft of another profile,
@@ -62,6 +98,8 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
                 }
               : current,
           ),
+        discardChanges: () => update(discardDraftChanges),
+        dismissDroppedDraftNotice: () => set({ isDroppedDraftNoticePending: false }),
         editRecord: (record) => set(({ current }) => ({ current: openEditDraft(current, record) })),
         selectStep: (stepKey) => update((current) => selectStep(current, stepKey)),
         setStepName: (stepKey, name) => update((current) => editStepName(current, stepKey, name)),
@@ -71,29 +109,34 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
       };
     },
     {
-      merge: (persisted, current) => ({
-        ...current,
-        current:
-          storedProfileDraftSchema.safeParse(
-            (persisted as { current?: unknown } | undefined)?.current,
-          ).data ?? null,
-      }),
-      // Version 1 drafts predate the Step editor: they gain one key per Step.
-      migrate: (persisted, version) => {
-        const stored = (persisted as { current?: Record<string, unknown> | null } | undefined)
-          ?.current;
-        if (version !== 1 || !stored) {
-          return persisted;
+      merge: (persisted, current) => ({ ...current, ...restoreStoredDraftState(persisted) }),
+      // Version 1 drafts predate the Step editor and gain one key per Step. A draft stored under any
+      // other version can't be read. `merge` checks what this returns.
+      migrate: (persisted, version): StoredProfileDraftState => {
+        const stored = persisted as
+          | Partial<Record<keyof StoredProfileDraftState, unknown>>
+          | undefined;
+
+        if (version !== 1) {
+          return { current: null, isDroppedDraftNoticePending: stored?.current != null };
         }
 
-        const steps = workflowProfileSchema.safeParse(stored.draft).data?.steps ?? [];
-        const stepKeys = createStepKeys(steps.length);
-
-        return { current: { ...stored, selectedStepKey: stepKeys[0] ?? "", stepKeys } };
+        return {
+          current: addStepKeys(stored?.current) as ProfileDraft | null,
+          isDroppedDraftNoticePending: stored?.isDroppedDraftNoticePending === true,
+        };
       },
       name: "espresso-cockpit-profile-draft",
-      partialize: (state) => ({ current: state.current }),
+      partialize: (state): StoredProfileDraftState => ({
+        current: state.current,
+        isDroppedDraftNoticePending: state.isDroppedDraftNoticePending,
+      }),
       version: 2,
     },
   ),
 );
+
+/** The draft while it has unsaved changes, for components that only flag a waiting draft. */
+export function selectWaitingDraft(state: ProfileDraftState) {
+  return getWaitingDraft(state.current);
+}

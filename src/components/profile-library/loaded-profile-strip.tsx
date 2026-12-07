@@ -1,5 +1,9 @@
+import { Link } from "@tanstack/react-router";
+import { Pencil } from "lucide-react";
+
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { cn } from "@/lib/utils";
+import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore, type ProfilesSegment } from "@/stores/profile-library-ui-store";
 
 import { LibraryBadge } from "./library-badge";
@@ -15,7 +19,10 @@ export function LoadedProfileStrip({ link, loaded }: Pick<ProfileLibraryView, "l
   const setSegment = useProfileLibraryUiStore((state) => state.setSegment);
 
   return (
-    <header className="flex shrink-0 items-center gap-3 border-b border-border/40 bg-panel-strong/30 px-2 py-1">
+    <header
+      className="flex shrink-0 items-center gap-3 border-b border-border/40 bg-panel-strong/30 px-2 py-1"
+      data-testid="profiles-header"
+    >
       <div className="flex shrink-0 gap-1">
         {segments.map(({ key, label }) => (
           <button
@@ -34,6 +41,8 @@ export function LoadedProfileStrip({ link, loaded }: Pick<ProfileLibraryView, "l
           </button>
         ))}
       </div>
+
+      <WaitingDraftChip />
 
       <div
         className="ml-auto flex min-w-0 items-center gap-2 pr-1"
@@ -54,6 +63,26 @@ export function LoadedProfileStrip({ link, loaded }: Pick<ProfileLibraryView, "l
         {link.status === "not-saved" ? <LibraryBadge tone="warning">Not saved</LibraryBadge> : null}
       </div>
     </header>
+  );
+}
+
+/** Finds a waiting draft from either segment, including one with no row of its own. */
+function WaitingDraftChip() {
+  const waiting = useProfileDraftStore(selectWaitingDraft);
+
+  if (!waiting) {
+    return null;
+  }
+
+  return (
+    <Link
+      className="flex h-10 min-w-0 max-w-[320px] items-center gap-1.5 rounded-full border border-highlight/50 bg-highlight/10 px-3 font-mono text-[0.74rem] font-semibold text-highlight transition active:bg-highlight/20"
+      to="/workflows/edit"
+    >
+      <Pencil aria-hidden className="size-3.5 shrink-0" />
+      <span className="truncate">{getProfileTitle(waiting.draft)}</span>
+      <span className="shrink-0">· Resume</span>
+    </Link>
   );
 }
 

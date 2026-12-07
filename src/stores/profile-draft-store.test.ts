@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { useProfileDraftStore } from "./profile-draft-store";
+import { restoreStoredDraftState, useProfileDraftStore } from "./profile-draft-store";
 
 const storageKey = "espresso-cockpit-profile-draft";
 const profile = {
@@ -10,38 +10,82 @@ const profile = {
   ],
   title: "House",
 };
+const draft = {
+  base: profile,
+  draft: { ...profile, notes: "Mid-edit." },
+  kind: "edit",
+  selectedStepKey: "s1",
+  source: { recordId: "house", title: "House" },
+  stepKeys: ["s1", "s2"],
+};
 
-describe("useProfileDraftStore", () => {
-  beforeEach(() => {
-    localStorage.clear();
-    useProfileDraftStore.setState({ current: null });
-  });
+function storeAs(version: number, current: unknown) {
+  localStorage.setItem(storageKey, JSON.stringify({ state: { current }, version }));
+}
 
-  it("gives a draft stored before the Step editor one key per Step", async () => {
-    localStorage.setItem(
-      storageKey,
-      JSON.stringify({
-        state: {
-          current: {
-            base: profile,
-            draft: { ...profile, notes: "Unsaved." },
-            kind: "edit",
-            source: { recordId: "house", title: "House" },
-          },
-        },
-        version: 1,
-      }),
-    );
+beforeEach(() => {
+  localStorage.clear();
+  useProfileDraftStore.setState({ current: null, isDroppedDraftNoticePending: false });
+});
 
-    await useProfileDraftStore.persist.rehydrate();
-
-    expect(useProfileDraftStore.getState().current).toMatchObject({
-      draft: { notes: "Unsaved." },
-      selectedStepKey: "s1",
-      stepKeys: ["s1", "s2"],
+describe("restoring the stored draft", () => {
+  it("keeps a draft this build can read", () => {
+    expect(restoreStoredDraftState({ current: draft })).toEqual({
+      current: draft,
+      isDroppedDraftNoticePending: false,
     });
   });
 
+  it("drops a draft this build can't read, and owes a notice", () => {
+    expect(restoreStoredDraftState({ current: { ...draft, kind: "sketch" } })).toEqual({
+      current: null,
+      isDroppedDraftNoticePending: true,
+    });
+  });
+
+  it("owes no notice when nothing was stored", () => {
+    for (const persisted of [undefined, {}, { current: null }]) {
+      expect(restoreStoredDraftState(persisted)).toEqual({
+        current: null,
+        isDroppedDraftNoticePending: false,
+      });
+    }
+  });
+
+  it("keeps owing a notice that hasn't been dismissed", () => {
+    expect(restoreStoredDraftState({ current: null, isDroppedDraftNoticePending: true })).toEqual({
+      current: null,
+      isDroppedDraftNoticePending: true,
+    });
+  });
+
+  it("gives a draft stored before the Step editor one key per Step", async () => {
+    const { selectedStepKey: _selected, stepKeys: _keys, ...beforeSteps } = draft;
+    storeAs(1, beforeSteps);
+
+    await useProfileDraftStore.persist.rehydrate();
+
+    expect(useProfileDraftStore.getState()).toMatchObject({
+      current: { draft: { notes: "Mid-edit." }, selectedStepKey: "s1", stepKeys: ["s1", "s2"] },
+      isDroppedDraftNoticePending: false,
+    });
+  });
+
+  it("drops a draft stored under a version it doesn't know, and owes a notice", async () => {
+    for (const version of [0, 3]) {
+      storeAs(version, draft);
+
+      await useProfileDraftStore.persist.rehydrate();
+
+      expect(useProfileDraftStore.getState()).toMatchObject({
+        current: null,
+        isDroppedDraftNoticePending: true,
+      });
+    }
+  });
+});
+
+describe("useProfileDraftStore", () => {
   it("stores the selected Step with the draft", () => {
     useProfileDraftStore.getState().editRecord({ id: "house", profile });
     useProfileDraftStore.getState().selectStep("s2");

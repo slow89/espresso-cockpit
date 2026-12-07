@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Droplets, Pause, Play, Power, Scale } from "lucide-react";
+import { Droplets, Pause, Pencil, Play, Power, Scale } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { roundValue } from "@/lib/recipe-utils";
@@ -14,11 +14,13 @@ import {
 import { useDevicesStore } from "@/stores/devices-store";
 import { type LiveConnectionState } from "@/stores/live-connection-state";
 import { useMachineStore } from "@/stores/machine-store";
+import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { getScaleDeviceStatus, getScaleSnapshot, useScaleStore } from "@/stores/scale-store";
 import { getDashboardActiveRecipe } from "./dashboard-view-model";
 
 export function DashboardRecipeButton() {
   const { data: workflow } = useWorkflowQuery();
+  const hasWaitingDraft = useProfileDraftStore((state) => selectWaitingDraft(state) != null);
 
   return (
     <Button
@@ -29,8 +31,25 @@ export function DashboardRecipeButton() {
     >
       <Link to="/workflows">
         <span className="min-w-0 truncate">{getDashboardActiveRecipe(workflow)}</span>
-        <span className="font-mono text-[0.7rem] uppercase tracking-[0.08em] text-muted-foreground">
-          Profiles
+        {/* Both labels share one grid cell, so the button keeps its width when it swaps. */}
+        <span className="grid font-mono text-[0.7rem] uppercase tracking-[0.08em]">
+          <span
+            className={cn(
+              "col-start-1 row-start-1 text-muted-foreground",
+              hasWaitingDraft && "invisible",
+            )}
+          >
+            Profiles
+          </span>
+          <span
+            className={cn(
+              "col-start-1 row-start-1 inline-flex items-center justify-end gap-1 text-highlight",
+              !hasWaitingDraft && "invisible",
+            )}
+          >
+            <Pencil aria-hidden className="size-3" />
+            Draft
+          </span>
         </span>
       </Link>
     </Button>

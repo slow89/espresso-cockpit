@@ -4,13 +4,16 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
 import {
   describeTitleProblem,
+  discardDraftChanges,
   editStepName,
   editStepValue,
   editTextField,
   findTitleProblem,
-  getTextFieldLock,
-  hasUnsavedChanges,
+  getReplaceDraftQuestion,
   getSelectedStepIndex,
+  getTextFieldLock,
+  getWaitingDraft,
+  hasUnsavedChanges,
   openEditDraft,
   selectStep,
   type ProfileDraft,
@@ -168,6 +171,53 @@ describe("unsaved changes", () => {
     };
 
     expect(hasUnsavedChanges(changed)).toBe(true);
+  });
+});
+
+describe("a waiting draft", () => {
+  const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
+  const waiting = edit(draftOf(), [
+    ["title", "House espresso"],
+    ["notes", "Grind finer."],
+  ]);
+
+  it("is one with unsaved changes", () => {
+    expect(getWaitingDraft(waiting)).toBe(waiting);
+  });
+
+  it("isn't a clean draft, or no draft at all", () => {
+    const undone = edit(draftOf(), [
+      ["notes", "Grind finer."],
+      ["notes", "House notes."],
+    ]);
+
+    expect(getWaitingDraft(draftOf())).toBeNull();
+    expect(getWaitingDraft(undone)).toBeNull();
+    expect(getWaitingDraft(null)).toBeNull();
+  });
+
+  it("goes back to its base when its changes are discarded, keeping its source", () => {
+    const discarded = discardDraftChanges(waiting);
+
+    expect(discarded.draft).toBe(house.profile);
+    expect(discarded.source).toEqual({ recordId: "house", title: "House" });
+    expect(getWaitingDraft(discarded)).toBeNull();
+  });
+
+  it("asks before another profile replaces it, naming both by their current titles", () => {
+    expect(getReplaceDraftQuestion(waiting, turbo)).toBe(
+      "House espresso has unsaved changes. Opening Turbo discards them.",
+    );
+  });
+
+  it("is resumed without asking by opening the same profile", () => {
+    expect(getReplaceDraftQuestion(waiting, house)).toBeNull();
+  });
+
+  it("isn't guarded once clean, or when there's no draft", () => {
+    expect(getReplaceDraftQuestion(draftOf(), turbo)).toBeNull();
+    expect(getReplaceDraftQuestion(discardDraftChanges(waiting), turbo)).toBeNull();
+    expect(getReplaceDraftQuestion(null, turbo)).toBeNull();
   });
 });
 

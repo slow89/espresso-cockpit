@@ -4,12 +4,15 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
 import {
   describeTitleProblem,
+  editStepName,
+  editStepValue,
   editTextField,
   findTitleProblem,
-  getSaveDecision,
   getTextFieldLock,
   hasUnsavedChanges,
+  getSelectedStepIndex,
   openEditDraft,
+  selectStep,
   type ProfileDraft,
   type ProfileTextField,
 } from "./profile-draft";
@@ -64,7 +67,9 @@ describe("opening a draft", () => {
       base: house.profile,
       draft: house.profile,
       kind: "edit",
+      selectedStepKey: "s1",
       source: { recordId: "house", title: "House" },
+      stepKeys: ["s1", "s2"],
     });
     expect(opened.draft).toHaveProperty("legacy_field");
   });
@@ -253,95 +258,78 @@ describe("Bundled lock", () => {
       "Title, author, and notes unlock once the Profile Library has been read",
     );
   });
-
-  it("never saves a Bundled Profile's text in place, even when edited before the lock", () => {
-    expect(getSaveDecision(library, edit(draftOf(bundled), [["notes", "x"]]))).toEqual({
-      kind: "blocked",
-      reason: "Save: a Bundled Profile's text can't change on its own",
-    });
-  });
 });
 
-describe("what Save does", () => {
-  const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
-  const library = buildProfileLibrary([house, turbo], []);
+describe("editing Steps", () => {
+  it("keys every Step and selects the first", () => {
+    const opened = draftOf();
 
-  it("is blocked on a clean draft", () => {
-    expect(getSaveDecision(library, draftOf())).toEqual({
-      kind: "blocked",
-      reason: "Save: nothing has changed",
-    });
+    expect(opened.stepKeys).toEqual(["s1", "s2"]);
+    expect(getSelectedStepIndex(opened)).toBe(0);
   });
 
-  it("is blocked on an undone edit", () => {
-    const undone = edit(draftOf(), [
-      ["author", "Sam"],
-      ["author", "Decent"],
+  it("selects a Step by its key, and ignores a key that isn't there", () => {
+    const selected = selectStep(draftOf(), "s2");
+
+    expect(selected.selectedStepKey).toBe("s2");
+    expect(getSelectedStepIndex(selected)).toBe(1);
+    expect(selectStep(selected, "s9")).toBe(selected);
+  });
+
+  it("falls back to the first Step when the selected key is gone", () => {
+    expect(getSelectedStepIndex({ ...draftOf(), selectedStepKey: "s9" })).toBe(0);
+  });
+
+  it("writes one value and leaves every other value exactly as stored", () => {
+    const edited = editStepValue(draftOf(), "s2", "temperature", 92.5);
+
+    expect(edited.draft.steps).toEqual([steps[0], { ...steps[1], temperature: 92.5 }]);
+    expect(edited.draft.steps?.[0]).toBe(steps[0]);
+    expect(edited.base).toBe(house.profile);
+    expect(hasUnsavedChanges(edited)).toBe(true);
+  });
+
+  it("writes the target into the Step's pump mode", () => {
+    const flowStep = { flow: 4, name: "Fill", pump: "flow", seconds: 8, temperature: 93 };
+    const flowing = draftOf(record("flowing", { profile: profile({ steps: [flowStep] }) }));
+
+    expect(editStepValue(flowing, "s1", "target", 4.5).draft.steps).toEqual([
+      { ...flowStep, flow: 4.5 },
     ]);
-
-    expect(getSaveDecision(library, undone)).toMatchObject({ kind: "blocked" });
   });
 
-  it("waits for the Profile Library before checking titles", () => {
-    expect(getSaveDecision(null, edit(draftOf(), [["notes", "x"]]))).toEqual({
-      kind: "blocked",
-      reason: "Save: waiting for the Profile Library",
-    });
-  });
-
-  it("is blocked by a title clash it would create", () => {
-    expect(getSaveDecision(library, edit(draftOf(), [["title", "TURBO"]]))).toEqual({
-      kind: "blocked",
-      reason: "Save: another profile is titled Turbo",
-    });
-  });
-
-  it("is blocked by an empty stored title", () => {
-    const untitled = record("untitled", { profile: profile({ title: "" }) });
-
-    expect(
-      getSaveDecision(
-        buildProfileLibrary([untitled], []),
-        edit(draftOf(untitled), [["notes", "x"]]),
-      ),
-    ).toEqual({ kind: "blocked", reason: "Save: a profile needs a title" });
-  });
-
-  it("never updates in place when what the machine runs changed", () => {
-    const changed: ProfileDraft = {
-      ...edit(draftOf(), [["notes", "x"]]),
-      draft: profile({ notes: "x", tank_temperature: 40 }),
-    };
-
-    expect(getSaveDecision(library, changed)).toMatchObject({ kind: "blocked" });
-  });
-
-  it("updates in place with the complete profile and the title trimmed", () => {
-    const edited = edit(draftOf(), [
-      ["title", "  House espresso  "],
-      ["author", "Sam"],
-      ["notes", "Grind finer.  "],
-    ]);
-
-    expect(getSaveDecision(library, edited)).toEqual({
-      kind: "update-in-place",
-      profile: {
-        ...house.profile,
-        author: "Sam",
-        notes: "Grind finer.  ",
-        title: "House espresso",
-      },
-      recordId: "house",
-    });
-  });
-
-  it("trims a stored title even when only the notes changed", () => {
-    const spaced = record("spaced", { profile: profile({ title: " House " }) });
-    const decision = getSaveDecision(
-      buildProfileLibrary([spaced], []),
-      edit(draftOf(spaced), [["notes", "x"]]),
+  it("counts a value moved back to where it was as no change", () => {
+    const movedBack = editStepValue(
+      editStepValue(draftOf(), "s2", "target", 9),
+      "s2",
+      "target",
+      8.5,
     );
 
-    expect(decision).toMatchObject({ kind: "update-in-place", profile: { title: "House" } });
+    expect(hasUnsavedChanges(movedBack)).toBe(false);
+  });
+
+  it("trims a Step name, and keeps a blank one blank", () => {
+    expect(editStepName(draftOf(), "s1", "  Bloom ").draft.steps?.[0]?.name).toBe("Bloom");
+    expect(editStepName(draftOf(), "s1", "   ").draft.steps?.[0]?.name).toBe("");
+  });
+
+  it("restores the base's exact stored name when it's typed back", () => {
+    const spaced = record("spaced", {
+      profile: profile({ steps: [{ ...steps[0], name: " Fill " }, steps[1]!] }),
+    });
+    const undone = editStepName(editStepName(draftOf(spaced), "s1", "Pre"), "s1", "Fill");
+
+    expect(undone.draft.steps?.[0]?.name).toBe(" Fill ");
+    expect(hasUnsavedChanges(undone)).toBe(false);
+  });
+
+  it("writes nothing into a name that was missing and stays blank", () => {
+    const { name: _name, ...unnamed } = steps[1]!;
+    const blank = record("blank", { profile: profile({ steps: [steps[0]!, unnamed] }) });
+    const undone = editStepName(editStepName(draftOf(blank), "s2", "Pour"), "s2", " ");
+
+    expect(undone.draft.steps?.[1]).not.toHaveProperty("name", "");
+    expect(hasUnsavedChanges(undone)).toBe(false);
   });
 });

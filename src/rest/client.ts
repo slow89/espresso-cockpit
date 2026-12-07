@@ -195,6 +195,26 @@ export function createBridgeClient(baseUrl: string) {
         body: JSON.stringify({ profile }),
       });
     },
+    /**
+     * Answers 201 even when the Bridge dedups onto an existing record, which it returns unchanged,
+     * so the caller has to read the response to know whether anything was written.
+     */
+    async createProfile(body: {
+      metadata: Record<string, unknown>;
+      parentId: string | null;
+      profile: WorkflowProfile;
+    }) {
+      return request("/api/v1/profiles", profileRecordSchema, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+    },
+    async setProfileVisibility(id: string, visibility: "visible" | "hidden") {
+      return request(`/api/v1/profiles/${encodeURIComponent(id)}/visibility`, profileRecordSchema, {
+        method: "PUT",
+        body: JSON.stringify({ visibility }),
+      });
+    },
     async listShots() {
       return request("/api/v1/shots", shotListResponseSchema);
     },

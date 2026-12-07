@@ -440,6 +440,139 @@ function buildHistoryRecords(): ProfileRecord[] {
   ]);
 }
 
+type BridgeStep = Record<string, unknown>;
+
+/** A Step as the Bridge returns it: every key present, with explicit nulls for what's off. */
+function bridgeStep(step: BridgeStep): BridgeStep {
+  return {
+    exit: null,
+    limiter: null,
+    sensor: "coffee",
+    transition: "fast",
+    volume: 0,
+    weight: null,
+    ...step,
+  };
+}
+
+function buildDailyProfile(
+  overrides: Partial<ProfileRecord["profile"]> = {},
+  stepOverrides: Record<number, BridgeStep> = {},
+): ProfileRecord["profile"] {
+  const steps = [
+    bridgeStep({
+      exit: { condition: "over", type: "pressure", value: 3 },
+      flow: 4,
+      name: "Fill",
+      pump: "flow",
+      seconds: 12,
+      temperature: 92,
+    }),
+    bridgeStep({ flow: 0, name: "Bloom", pump: "flow", seconds: 8, temperature: 92 }),
+    bridgeStep({
+      limiter: { range: 0.6, value: 3.5 },
+      name: "Rise",
+      pressure: 8.5,
+      pump: "pressure",
+      seconds: 6,
+      temperature: 93,
+      transition: "smooth",
+    }),
+    bridgeStep({
+      name: "Decline",
+      pressure: 5.5,
+      pump: "pressure",
+      seconds: 30,
+      temperature: 92.5,
+      transition: "smooth",
+    }),
+  ];
+
+  return {
+    author: "Sam",
+    beverage_type: "espresso",
+    notes: "Everyday espresso.",
+    steps: steps.map((step, index) => ({ ...step, ...stepOverrides[index] })),
+    tank_temperature: 0,
+    target_volume: 0,
+    target_volume_count_start: 2,
+    target_weight: 36,
+    title: "Daily",
+    version: "2",
+    ...overrides,
+  };
+}
+
+/** Twenty Steps, the most a profile can hold, none of them named. */
+function buildTwentyStepProfile(): ProfileRecord["profile"] {
+  return {
+    author: "Sam",
+    beverage_type: "espresso",
+    notes: "Every Step the machine allows.",
+    steps: Array.from({ length: 20 }, (_, index) =>
+      bridgeStep({
+        name: "",
+        pressure: 2 + (index % 10) * 0.5,
+        pump: "pressure",
+        seconds: 5,
+        temperature: 90 + (index % 5),
+        transition: index % 2 ? "smooth" : "fast",
+      }),
+    ),
+    tank_temperature: 0,
+    target_volume: 0,
+    target_volume_count_start: 0,
+    target_weight: 0,
+    title: "Twenty steps",
+    version: "2",
+  };
+}
+
+/**
+ * Profiles to edit Steps on, each a ruler move from a collision: Daily's first save is a degree
+ * cooler at Decline, Ristretto rises to 9 bar, and the deleted Old daily fills half a degree warmer.
+ * Plus a Bundled Profile and a profile with twenty unnamed Steps.
+ */
+function buildEditorRecords(): ProfileRecord[] {
+  return profileRecordListSchema.parse([
+    operatorRecord(
+      "daily-v1",
+      buildDailyProfile({ notes: "First pass." }, { 3: { temperature: 92 } }),
+      {
+        createdAt: "2026-09-02T08:10:00.000Z",
+        visibility: "hidden",
+      },
+    ),
+    operatorRecord("daily-v2", buildDailyProfile(), {
+      createdAt: "2026-10-12T07:40:00.000Z",
+      metadata: { [REVISION_MARKER_KEY]: true },
+      parentId: "daily-v1",
+    }),
+    operatorRecord("ristretto", buildDailyProfile({ title: "Ristretto" }, { 2: { pressure: 9 } }), {
+      createdAt: "2026-10-14T07:40:00.000Z",
+    }),
+    operatorRecord(
+      "old-daily",
+      buildDailyProfile({ title: "Old daily" }, { 0: { temperature: 92.5 } }),
+      {
+        createdAt: "2026-08-01T07:40:00.000Z",
+        visibility: "deleted",
+      },
+    ),
+    bundledRecord(
+      "bundled-londonium",
+      "londonium.json",
+      buildDailyProfile(
+        { author: "Decent", notes: "Lever-style.", title: "Londonium" },
+        {
+          2: { pressure: 9.5 },
+        },
+      ),
+    ),
+    operatorRecord("twenty-steps", buildTwentyStepProfile()),
+  ]);
+}
+
 function buildManifest(records: ProfileRecord[], leftOut: string[] = []): BundledManifestEntry[] {
   const filenames = records.flatMap((record) => {
     const filename = record.metadata?.filename;
@@ -1059,6 +1192,17 @@ export const gatewayScenarios = {
         },
       },
     ],
+  }),
+  "profile-editor": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["profile-editor"],
+    faults: [],
+    scenarioId: "profile-editor",
+    state: buildBaseState({
+      bundledManifest: buildManifest(buildEditorRecords()),
+      profiles: buildEditorRecords(),
+    }),
+    steps: [],
   }),
   "workflows-history": buildScenario({
     defaultRoute: "/workflows",

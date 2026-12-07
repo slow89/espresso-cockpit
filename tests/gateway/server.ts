@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { URL } from "node:url";
 
@@ -252,6 +253,23 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
 
   if (method === "GET" && path === "/api/v1/profiles/defaults") {
     sendJson(response, 200, runtime.state.bundledManifest);
+    return;
+  }
+
+  if (method === "POST" && path === "/api/v1/profiles") {
+    const result = createProfileRecord(await readJsonBody(request));
+
+    sendJson(response, result.status, result.body);
+    return;
+  }
+
+  if (method === "PUT" && /^\/api\/v1\/profiles\/[^/]+\/visibility$/.test(path)) {
+    const result = setProfileVisibility(
+      decodeURIComponent(path.split("/").at(-2) ?? ""),
+      await readJsonBody(request),
+    );
+
+    sendJson(response, result.status, result.body);
     return;
   }
 
@@ -600,6 +618,132 @@ function updateProfileRecord(id: string, body: Record<string, unknown> | null) {
   );
 
   return { body: updated, status: 200 };
+}
+
+/**
+ * The Bridge's `POST /api/v1/profiles`. Ids hash what the machine runs, Step names included, so
+ * content that's already stored returns that record unchanged with a 201, even a hidden, deleted,
+ * or Bundled one. The new title, `parentId`, and `metadata` are ignored then. Seeded records keep
+ * readable ids, so a dedup compares content rather than ids.
+ */
+function createProfileRecord(body: Record<string, unknown> | null) {
+  const invalid = (message: string) => ({
+    body: { error: "Invalid request", message: `Invalid argument(s): ${message}` },
+    status: 400,
+  });
+
+  if (body == null || !("profile" in body)) {
+    return {
+      body: { error: "Missing required field", message: 'Request must contain "profile" field' },
+      status: 400,
+    };
+  }
+
+  const profile = profileRecordSchema.shape.profile.parse(body.profile);
+  const parentId = typeof body.parentId === "string" ? body.parentId : null;
+
+  if (parentId && !runtime.state.profiles.some((entry) => entry.id === parentId)) {
+    return invalid(`Parent profile not found: ${parentId}`);
+  }
+
+  const id = hashProfileId(profile);
+  const existing = runtime.state.profiles.find(
+    (entry) => entry.id === id || hashProfileId(entry.profile) === id,
+  );
+
+  if (existing) {
+    return { body: existing, status: 201 };
+  }
+
+  const now = new Date().toISOString();
+  const created: ProfileRecord = {
+    createdAt: now,
+    id,
+    isDefault: false,
+    metadata: (body.metadata as ProfileRecord["metadata"]) ?? null,
+    parentId,
+    profile,
+    updatedAt: now,
+    visibility: "visible",
+  };
+
+  runtime.state.profiles = [...runtime.state.profiles, created];
+
+  return { body: created, status: 201 };
+}
+
+/** The Bridge's `PUT /api/v1/profiles/{id}/visibility`. It bumps `updatedAt`. */
+function setProfileVisibility(id: string, body: Record<string, unknown> | null) {
+  const existing = runtime.state.profiles.find((entry) => entry.id === id);
+  const visibility = String(body?.visibility ?? "").toLowerCase();
+  const invalid = (message: string) => ({
+    body: { error: "Invalid request", message: `Invalid argument(s): ${message}` },
+    status: 400,
+  });
+
+  if (!body || !("visibility" in body)) {
+    return {
+      body: { error: "Missing required field", message: 'Request must contain "visibility" field' },
+      status: 400,
+    };
+  }
+
+  if (!existing) {
+    return invalid(`Profile not found: ${id}`);
+  }
+
+  if (visibility !== "visible" && visibility !== "hidden" && visibility !== "deleted") {
+    return invalid(`Invalid visibility: ${visibility}`);
+  }
+
+  if (visibility === "deleted" && existing.isDefault) {
+    return invalid("Cannot delete default profiles");
+  }
+
+  const updated: ProfileRecord = {
+    ...existing,
+    updatedAt: new Date().toISOString(),
+    visibility,
+  };
+
+  runtime.state.profiles = runtime.state.profiles.map((entry) =>
+    entry.id === id ? updated : entry,
+  );
+
+  return { body: updated, status: 200 };
+}
+
+/**
+ * `profile:` and 20 hex digits of a SHA-256 over what the machine runs, as the Bridge does. It
+ * doesn't match the real Bridge's hash, which the Skin never computes anyway.
+ */
+function hashProfileId(profile: ProfileRecord["profile"]) {
+  const hashed = {
+    beverage_type: profile.beverage_type,
+    steps: profile.steps,
+    tank_temperature: profile.tank_temperature,
+    target_volume: profile.target_volume,
+    target_volume_count_start: profile.target_volume_count_start,
+    target_weight: profile.target_weight,
+    version: profile.version,
+  };
+
+  return `profile:${createHash("sha256").update(canonicalJson(hashed)).digest("hex").slice(0, 20)}`;
+}
+
+/** Sorted keys, with nulls dropped: the Bridge writes `exit: null` where a record may have none. */
+function canonicalJson(value: unknown) {
+  return JSON.stringify(value, (_key, entry: unknown) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return entry;
+    }
+
+    return Object.fromEntries(
+      Object.entries(entry)
+        .filter(([, child]) => child != null)
+        .sort(([left], [right]) => (left < right ? -1 : 1)),
+    );
+  });
 }
 
 /** Everything the Bridge stores for a profile apart from its title, author, and notes. */

@@ -39,6 +39,11 @@ async function openEditor(page: Page, title: string) {
   await expect(page).toHaveURL(/\/workflows\/edit$/);
 }
 
+/** The panel shows the selected Step until Profile settings is picked in the left column. */
+async function showProfileSettings(page: Page) {
+  await button(page, "Profile settings").click();
+}
+
 /** Opens the text sheet from `opener`, replaces its text, and taps Done. */
 async function editText(page: Page, opener: string | RegExp, text: string) {
   await editor(page).getByRole("button", { name: opener }).click();
@@ -76,6 +81,7 @@ test.describe("profile editor", () => {
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
     await editText(page, /^Edit title: /, "  Afternoon decaf  ");
+    await showProfileSettings(page);
     await editText(page, "Edit author", "Sam");
     await editText(page, "Edit notes", "Sweeter at 92 °C.\nGrind one step finer.");
 
@@ -140,12 +146,14 @@ test.describe("profile editor", () => {
     await expect(page.getByTestId("profile-library")).toBeVisible();
 
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Mid-edit.");
 
     await page.reload();
 
     await expect(page).toHaveURL(/\/workflows\/edit$/);
     await expect(titleButton(page)).toContainText("Turbo");
+    await showProfileSettings(page);
     await expect(editor(page)).toContainText("Mid-edit.");
     await expect(editor(page).getByText("Draft", { exact: true })).toBeVisible();
     await expect(button(page, "Save")).toBeEnabled();
@@ -158,6 +166,7 @@ test.describe("profile editor", () => {
     await expect(page.getByTestId("library-detail")).toContainText("Fast and bright.");
 
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
 
     await expect(editor(page)).toContainText("Mid-edit.");
     expect(
@@ -209,6 +218,7 @@ test.describe("profile editor", () => {
     }
 
     await expect(titleButton(page)).toBeDisabled();
+    await showProfileSettings(page);
     await expect(button(page, "Edit author")).toBeDisabled();
     await expect(button(page, "Edit notes")).toBeDisabled();
     await expect(messageStrip(page)).toContainText(
@@ -248,6 +258,7 @@ test.describe("profile editor", () => {
     await expect(button(page, "Save")).toBeEnabled();
 
     await editText(page, /^Edit title: /, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit author", "Sam");
     await editText(page, "Edit author", "Decent");
 
@@ -263,6 +274,7 @@ test.describe("profile editor", () => {
     await app.gotoScenario({ route: "/workflows", scenarioId: "workflows-default" });
 
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Brighter.");
     await app.failNext({
       body: { error: "Invalid request", message: "Invalid argument(s): Profile not found" },

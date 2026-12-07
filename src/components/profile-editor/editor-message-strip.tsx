@@ -1,8 +1,9 @@
 import { cn } from "@/lib/utils";
 
 export interface EditorMessage {
+  action?: { label: string; onClick: () => void };
   text: string;
-  tone: "error" | "muted";
+  tone: "error" | "muted" | "warning";
 }
 
 interface EditorMessageStripProps {
@@ -21,16 +22,28 @@ export function EditorMessageStrip({ messages }: EditorMessageStripProps) {
       data-testid="editor-message-strip"
     >
       {messages.map((message) => (
-        <p
-          className={cn(
-            "truncate px-3 py-[3px] font-mono text-[0.72rem] leading-4",
-            message.tone === "error" ? "text-destructive" : "text-muted-foreground",
-          )}
-          key={message.text}
-          role={message.tone === "error" ? "alert" : undefined}
-        >
-          {message.text}
-        </p>
+        <div className="flex items-center gap-2 px-3" key={message.text}>
+          <p
+            className={cn(
+              "min-w-0 truncate py-[3px] font-mono text-[0.72rem] leading-4",
+              message.tone === "error" && "text-destructive",
+              message.tone === "warning" && "text-highlight",
+              message.tone === "muted" && "text-muted-foreground",
+            )}
+            role={message.tone === "muted" ? undefined : "alert"}
+          >
+            {message.text}
+          </p>
+          {message.action ? (
+            <button
+              className="h-9 shrink-0 rounded-[3px] border border-border/60 px-3 font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-foreground transition active:bg-panel"
+              onClick={message.action.onClick}
+              type="button"
+            >
+              {message.action.label}
+            </button>
+          ) : null}
+        </div>
       ))}
     </div>
   );

@@ -1,13 +1,15 @@
 import { getSelectedStepIndex, type ProfileDraft } from "@/lib/profile-draft";
+import { getStepFlagLevel } from "@/lib/profile-flags";
 import {
   formatStepCaption,
   getStepName,
   pumpOf,
-  readLimiterValue,
   readStepValue,
   type ProfileStep,
-} from "@/lib/profile-fields";
+} from "@/lib/profile-step";
 import { cn } from "@/lib/utils";
+
+import { FlagDot } from "./value-tile";
 
 const AXIS_MAX = 12;
 const TEMPERATURE_MIN = 75;
@@ -61,6 +63,7 @@ export function StepChart({ current, onSelectStep }: StepChartProps) {
               <span className="truncate font-sans font-medium text-foreground/80">
                 {getStepName(step, index)}
               </span>
+              <FlagDot level={getStepFlagLevel(step)} />
             </span>
             <svg
               aria-hidden
@@ -96,7 +99,7 @@ function StepTrace({ previous, step }: StepTraceProps) {
   const temperature = yForTemperature(readStepValue(step, "temperature"));
   const fromTemperature =
     previous && isSmooth ? yForTemperature(readStepValue(previous, "temperature")) : temperature;
-  const cap = readLimiterValue(step);
+  const cap = readStepValue(step, "cap");
 
   return (
     <>

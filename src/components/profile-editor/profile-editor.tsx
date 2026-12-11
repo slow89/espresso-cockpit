@@ -2,21 +2,27 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
-import { getTextFieldLock, hasUnsavedChanges, type ProfileDraft } from "@/lib/profile-draft";
-import type { StepFieldKey } from "@/lib/profile-fields";
+import {
+  getSelectedStepIndex,
+  getTextFieldLock,
+  hasUnsavedChanges,
+  type ProfileDraft,
+} from "@/lib/profile-draft";
 import { isLinkedRecord } from "@/lib/profile-library";
 import { describeCollision, getSaveDecision } from "@/lib/profile-save";
-import { useSaveProfileMutation } from "@/rest/queries";
+import type { ProfileFieldKey } from "@/lib/profile-settings";
+import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
+import { useBridgeSettingsQuery, useSaveProfileMutation } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { EditorHeader } from "./editor-header";
+import { EditorRuler } from "./editor-ruler";
 import { EditorMessageStrip, type EditorMessage } from "./editor-message-strip";
 import { ProfileSettingsPanel } from "./profile-settings-panel";
 import { StepChart } from "./step-chart";
 import { StepList } from "./step-list";
 import { StepPanel, type EditorPanel } from "./step-panel";
-import { StepRuler } from "./step-ruler";
 import { EditorTextSheet, type SheetTarget } from "./text-sheet";
 
 interface ProfileEditorProps {
@@ -34,11 +40,17 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const setTextField = useProfileDraftStore((state) => state.setTextField);
   const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
   const saveMutation = useSaveProfileMutation();
-  // Temporary interaction state: what the panel shows, which value the ruler is bound to, and
-  // what the text sheet is open on.
+  const { data: bridgeSettings } = useBridgeSettingsQuery();
+  // Temporary interaction state: what the panel shows, which value the ruler is bound to on a Step
+  // and in Profile settings, and what the text sheet is open on.
   const [panel, setPanel] = useState<EditorPanel>("step");
   const [boundField, setBoundField] = useState<StepFieldKey>("target");
+  const [boundProfileField, setBoundProfileField] = useState<ProfileFieldKey>("tank_temperature");
   const [sheet, setSheet] = useState<SheetTarget | null>(null);
+  const selectedStep = current.draft.steps?.[getSelectedStepIndex(current)];
+  // A value that's been turned off, or that this Step doesn't show, hands the ruler to the target.
+  const boundStepField =
+    selectedStep && isStepFieldShown(selectedStep, boundField) ? boundField : "target";
   const library = view.isRead ? view.library : null;
   const source = library?.recordById(current.source.recordId);
   const isLoaded = Boolean(source && isLinkedRecord(view.link, source));
@@ -161,18 +173,24 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           onShowProfileSettings={() => setPanel("profile")}
           panel={panel}
         />
-        <div className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto p-2">
+        <div
+          className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto px-2 py-1.5"
+          data-testid="editor-panel"
+        >
           <StepChart current={current} onSelectStep={(stepKey) => showStep(stepKey, "step-row")} />
           {panel === "profile" ? (
             <ProfileSettingsPanel
+              boundField={boundProfileField}
               draft={current.draft}
               isLocked={Boolean(lockReason)}
+              onBindField={setBoundProfileField}
               onEdit={(field) => setSheet({ field, kind: "profile" })}
             />
           ) : (
             <StepPanel
-              boundField={boundField}
+              boundField={boundStepField}
               current={current}
+              isFullGatewayMode={bridgeSettings?.gatewayMode === "full"}
               onBindField={setBoundField}
               onEditName={(stepKey) => setSheet({ kind: "step-name", stepKey })}
             />
@@ -180,7 +198,14 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         </div>
       </div>
 
-      <StepRuler boundField={boundField} current={current} isBound={panel === "step"} />
+      <EditorRuler
+        current={current}
+        target={
+          panel === "profile"
+            ? { field: boundProfileField, kind: "profile" }
+            : { field: boundStepField, kind: "step" }
+        }
+      />
 
       {sheet ? (
         <EditorTextSheet

@@ -17,6 +17,7 @@ const draft = {
   selectedStepKey: "s1",
   source: { recordId: "house", title: "House" },
   stepKeys: ["s1", "s2"],
+  stepMemory: { s2: { caps: { pressure: { range: 0.6, value: 4 } } } },
 };
 
 function storeAs(version: number, current: unknown) {
@@ -34,6 +35,12 @@ describe("restoring the stored draft", () => {
       current: draft,
       isDroppedDraftNoticePending: false,
     });
+  });
+
+  it("starts a draft stored before Steps remembered anything with nothing remembered", () => {
+    const { stepMemory: _memory, ...beforeMemory } = draft;
+
+    expect(restoreStoredDraftState({ current: beforeMemory }).current?.stepMemory).toEqual({});
   });
 
   it("drops a draft this build can't read, and owes a notice", () => {
@@ -97,6 +104,24 @@ describe("useProfileDraftStore", () => {
 
     expect(stored.version).toBe(2);
     expect(stored.state?.current).toMatchObject({ selectedStepKey: "s2", stepKeys: ["s1", "s2"] });
+  });
+
+  it("stores what each Step remembers with the draft", () => {
+    const store = useProfileDraftStore.getState();
+
+    store.editRecord({ id: "house", profile });
+    store.editStep("s1", { kind: "pump", pump: "flow" });
+
+    const stored = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as {
+      state?: { current?: unknown };
+    };
+
+    expect(stored.state?.current).toMatchObject({
+      stepMemory: { s1: { goals: { pressure: { pressure: 3, pump: "pressure" } } } },
+    });
+    expect(restoreStoredDraftState(stored.state).current?.stepMemory).toEqual(
+      useProfileDraftStore.getState().current?.stepMemory,
+    );
   });
 
   it("leaves a draft of another profile alone when an earlier Save finishes", () => {

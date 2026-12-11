@@ -1,14 +1,10 @@
 /**
- * Field specs for the Step editor: the limits the Skin enforces, the ruler's grid, how values
- * display, and what the DE1 would actually run. Ticket 05 adds the rest of a Step's fields.
+ * Field specs for the profile editor: the limits the Skin enforces, the ruler's grid, how values
+ * display, and what a DE1 would actually run. The encoders copy the Bridge's own expressions, so a
+ * stored value past the wrap point shows what the machine would run instead.
  */
 
-export type ProfileStep = Record<string, unknown>;
-
 export type PumpAxis = "pressure" | "flow";
-
-/** The Step fields the ruler can bind to so far. */
-export type StepFieldKey = "target" | "temperature";
 
 export type FieldSpec = {
   label: string;
@@ -16,14 +12,18 @@ export type FieldSpec = {
   min: number;
   max: number;
   /** The fine step: one ruler tick, and the grid a ruler edit lands on. */
-  step: number;
+  step: number | ((value: number) => number);
   coarseStep: number;
   /** The field's normal precision. Grid values display with this many decimals. */
-  digits: number;
+  digits: number | ((value: number) => number);
   /** Shown at 0 where 0 means off. */
   zeroLabel?: string;
   /** What the DE1 runs. Absent when the value isn't encoded. */
   encode?: (value: number) => number;
+  /** Whether the machine would wrap the value into something else entirely. */
+  wraps?: (value: number) => boolean;
+  /** Maps values to whole ruler ticks, for a field whose step changes partway. */
+  grid?: { fromTicks: (ticks: number) => number; toTicks: (value: number) => number };
 };
 
 export type RulerTick = {
@@ -39,125 +39,160 @@ export type RulerTick = {
 export const RULER_TICK_PX = 14;
 const MIN_LABEL_GAP_PX = 70;
 const GRID_TOLERANCE = 1e-6;
+/** Max time moves in tenths up to here, then in whole seconds, as the DE1 encodes it. */
+const SECONDS_TENTHS_BELOW = 12.75;
 
-/** The DE1 stores pressure and flow in sixteenths, rounding half up. */
-const toSixteenths = (value: number) => Math.floor(value * 16 + 0.5) / 16;
-/** And temperatures in halves of a degree. */
-const toHalves = (value: number) => Math.floor(value * 2 + 0.5) / 2;
+/** The Bridge writes pressure and flow as one byte of sixteenths, rounding half up. */
+const sixteenthsByte = (value: number) => Math.trunc(0.5 + value * 16);
+/** And temperatures as one byte of half degrees. */
+const halvesByte = (value: number) => Math.trunc(0.5 + value * 2);
+const wrapsByte = (raw: number) => raw < 0 || raw > 255;
+
+/** Max time is one byte: tenths below 12.75 s, whole seconds from there, and 127 s at most. */
+function encodeSeconds(value: number) {
+  if (value >= SECONDS_TENTHS_BELOW) {
+    return Math.min(127, Math.trunc(0.5 + value));
+  }
+
+  const raw = Math.trunc(0.5 + value * 10) & 0xff;
+
+  return raw & 0x80 ? raw & 0x7f : raw / 10;
+}
 
 const axisSpecs: Record<PumpAxis, FieldSpec> = {
   flow: {
     coarseStep: 0.5,
     digits: 1,
-    encode: toSixteenths,
+    encode: (value) => (sixteenthsByte(value) & 0xff) / 16,
     label: "Flow",
     max: 15.9,
     min: 0,
     step: 0.1,
     unit: "mL/s",
+    wraps: (value) => wrapsByte(sixteenthsByte(value)),
   },
   pressure: {
     coarseStep: 0.5,
     digits: 1,
-    encode: toSixteenths,
+    encode: (value) => (sixteenthsByte(value) & 0xff) / 16,
     label: "Pressure",
     max: 12,
     min: 0,
     step: 0.1,
     unit: "bar",
+    wraps: (value) => wrapsByte(sixteenthsByte(value)),
   },
 };
 
 export const temperatureSpec: FieldSpec = {
   coarseStep: 1,
   digits: 1,
-  encode: toHalves,
+  encode: (value) => (halvesByte(value) & 0xff) / 2,
   label: "Temperature",
   max: 105,
   min: 0,
   step: 0.5,
   unit: "°C",
+  wraps: (value) => value < 0 || wrapsByte(halvesByte(value)),
 };
 
-export function pumpOf(step: ProfileStep): PumpAxis {
-  return step.pump === "flow" ? "flow" : "pressure";
+export const secondsSpec: FieldSpec = {
+  coarseStep: 1,
+  digits: (value) => (value < SECONDS_TENTHS_BELOW ? 1 : 0),
+  encode: encodeSeconds,
+  grid: {
+    fromTicks: (ticks) => (ticks <= 127 ? Number((ticks / 10).toFixed(1)) : ticks - 115),
+    toTicks: (value) => (value < SECONDS_TENTHS_BELOW ? value * 10 : value + 115),
+  },
+  label: "Max time",
+  max: 127,
+  min: 0,
+  step: (value) => (value < SECONDS_TENTHS_BELOW ? 0.1 : 1),
+  unit: "s",
+  wraps: (value) => value < 0,
+  zeroLabel: "Instant",
+};
+
+export const volumeSpec: FieldSpec = {
+  coarseStep: 10,
+  digits: 0,
+  // Ten bits of whole mL: 1024 runs as 0, which means no limit.
+  encode: (value) => Math.trunc(value) & 1023,
+  label: "Max volume",
+  max: 1023,
+  min: 0,
+  step: 1,
+  unit: "mL",
+  wraps: (value) => Math.trunc(value) < 0 || Math.trunc(value) > 1023,
+  zeroLabel: "Off",
+};
+
+/** The Bridge compares weight itself, so it isn't encoded and can't wrap. */
+export const weightSpec: FieldSpec = {
+  coarseStep: 1,
+  digits: 1,
+  label: "Weight",
+  max: 1000,
+  min: 0,
+  step: 0.1,
+  unit: "g",
+  zeroLabel: "Off",
+};
+
+export const tankPreheatSpec: FieldSpec = {
+  coarseStep: 1,
+  digits: 0,
+  // Rounded half away from zero into a 32-bit register, so it can't wrap.
+  encode: (value) => Math.sign(value) * Math.round(Math.abs(value)),
+  label: "Tank preheat",
+  max: 45,
+  min: 0,
+  step: 1,
+  unit: "°C",
+  zeroLabel: "Off",
+};
+
+/** Not sent to the machine: the Bridge stops the shot itself. */
+export const stopAtVolumeSpec: FieldSpec = {
+  coarseStep: 10,
+  digits: 0,
+  label: "Stop at volume",
+  max: 2000,
+  min: 0,
+  step: 1,
+  unit: "mL",
+  zeroLabel: "Off",
+};
+
+export function axisSpec(axis: PumpAxis, label: string, min = 0): FieldSpec {
+  return { ...axisSpecs[axis], label, min };
 }
 
-export function stepFieldSpec(step: ProfileStep, field: StepFieldKey): FieldSpec {
-  if (field === "temperature") {
-    return temperatureSpec;
+function toTicks(spec: FieldSpec, value: number) {
+  return spec.grid ? spec.grid.toTicks(value) : value / (spec.step as number);
+}
+
+function fromTicks(spec: FieldSpec, ticks: number) {
+  if (spec.grid) {
+    return spec.grid.fromTicks(ticks);
   }
 
-  const pump = pumpOf(step);
+  const value = ticks * (spec.step as number);
 
-  return { ...axisSpecs[pump], label: pump === "flow" ? "Target flow" : "Target pressure" };
+  return Number(value.toFixed(digitsAt(spec, value)));
 }
 
-/** A stored value as a number. The Bridge always returns numbers, so anything else reads as 0. */
-export function readStepValue(step: ProfileStep, field: StepFieldKey) {
-  return toNumber(field === "temperature" ? step.temperature : step[pumpOf(step)]);
+function digitsAt(spec: FieldSpec, value: number) {
+  return typeof spec.digits === "number" ? spec.digits : spec.digits(value);
 }
 
-/** Writes one field and nothing else, so every other value stays exactly as stored. */
-export function writeStepValue(step: ProfileStep, field: StepFieldKey, value: number): ProfileStep {
-  return { ...step, [field === "temperature" ? "temperature" : pumpOf(step)]: value };
+/** One ruler tick at this value, for the ruler's caption. */
+export function fineStepAt(spec: FieldSpec, value: number) {
+  return typeof spec.step === "number" ? spec.step : spec.step(value);
 }
 
-function toNumber(value: unknown) {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
-/** A blank name displays as "Step N", but nothing is written into the name. */
-export function getStepName(step: ProfileStep | undefined, index: number) {
-  return typeof step?.name === "string" && step.name.trim() ? step.name : `Step ${index + 1}`;
-}
-
-/** The goal in short, as the Step list shows it: "F 4.0 mL/s", "P 8.5 bar". */
-export function formatStepGoal(step: ProfileStep) {
-  const spec = stepFieldSpec(step, "target");
-
-  return `${pumpOf(step) === "flow" ? "F" : "P"} ${formatFieldValue(spec, readStepValue(step, "target"))} ${spec.unit}`;
-}
-
-/** The goal and how the Step ends, as the Step chart captions it: "F4 P>3", "P8.5 6s". */
-export function formatStepCaption(step: ProfileStep) {
-  const target = `${pumpOf(step) === "flow" ? "F" : "P"}${formatCompact(readStepValue(step, "target"))}`;
-  const exit = readExit(step);
-
-  if (exit) {
-    return `${target} ${exit.type === "flow" ? "F" : "P"}${exit.condition === "under" ? "<" : ">"}${formatCompact(exit.value)}`;
-  }
-
-  return `${target} ${formatCompact(toNumber(step.seconds))}s`;
-}
-
-export function readExit(step: ProfileStep) {
-  const exit = step.exit;
-
-  if (typeof exit !== "object" || exit === null) {
-    return null;
-  }
-
-  const { condition, type, value } = exit as Record<string, unknown>;
-
-  return {
-    condition: condition === "under" ? "under" : "over",
-    type: type === "flow" ? "flow" : "pressure",
-    value: toNumber(value),
-  } as const;
-}
-
-/** A limiter caps the axis the Step doesn't control. A value of 0, or none, means no cap. */
-export function readLimiterValue(step: ProfileStep) {
-  const limiter = step.limiter;
-
-  return typeof limiter === "object" && limiter !== null
-    ? toNumber((limiter as Record<string, unknown>).value)
-    : 0;
-}
-
-function formatCompact(value: number) {
-  return String(Number(value.toFixed(2)));
+function clamp(spec: FieldSpec, value: number) {
+  return Math.min(spec.max, Math.max(spec.min, value));
 }
 
 /**
@@ -171,7 +206,7 @@ export function formatFieldValue(spec: FieldSpec, value: number) {
 
   const decimals = String(Number(value.toFixed(3))).split(".")[1]?.length ?? 0;
 
-  return value.toFixed(Math.max(spec.digits, decimals));
+  return value.toFixed(Math.max(digitsAt(spec, value), decimals));
 }
 
 /** What the DE1 would run instead, or null when it runs the value as shown. */
@@ -192,30 +227,49 @@ export function formatMachineHint(machineValue: number) {
 /**
  * Moves a value by whole grid steps and stores it at its grid step, rounded to the field's
  * decimals, so 9.0 + 0.1 is 9.1 and never 9.099999. An off-grid value first snaps to the
- * neighbouring grid value in the direction of travel. The result clamps to the field's limits.
- * A ruler drag passes the ticks moved since it started, so dragging back to 0 restores the start.
+ * neighbouring grid value in the direction of travel, and a value outside the range snaps to the
+ * nearest limit on the first tick. The result clamps to the field's limits. A ruler drag passes
+ * the ticks moved since it started, so dragging back to 0 restores the start.
  */
 export function offsetOnGrid(spec: FieldSpec, value: number, steps: number) {
   if (steps === 0) {
     return value;
   }
 
-  const units = value / spec.step;
-  const nearest = Math.round(units);
-  const from =
-    Math.abs(units - nearest) < GRID_TOLERANCE
-      ? nearest
-      : steps > 0
-        ? Math.floor(units)
-        : Math.ceil(units);
-  const snapped = Number(((from + steps) * spec.step).toFixed(spec.digits));
+  let from: number;
 
-  return Math.min(spec.max, Math.max(spec.min, snapped));
+  if (value > spec.max) {
+    from = Math.round(toTicks(spec, spec.max)) + 1;
+  } else if (value < spec.min) {
+    from = Math.round(toTicks(spec, spec.min)) - 1;
+  } else {
+    const ticks = toTicks(spec, value);
+    const nearest = Math.round(ticks);
+
+    from =
+      Math.abs(ticks - nearest) < GRID_TOLERANCE
+        ? nearest
+        : steps > 0
+          ? Math.floor(ticks)
+          : Math.ceil(ticks);
+  }
+
+  return clamp(spec, fromTicks(spec, from + steps));
 }
 
-/** One press of a ruler end: the coarse step, up or down. */
+/** One press of a ruler end: the coarse step, up or down, landing on the grid. */
 export function nudgeByCoarseStep(spec: FieldSpec, value: number, direction: 1 | -1) {
-  return offsetOnGrid(spec, value, direction * Math.round(spec.coarseStep / spec.step));
+  const target = toTicks(spec, value + direction * spec.coarseStep);
+  const ticks =
+    direction > 0 ? Math.floor(target + GRID_TOLERANCE) : Math.ceil(target - GRID_TOLERANCE);
+
+  return clamp(spec, fromTicks(spec, ticks));
+}
+
+function isMultipleOf(value: number, of: number) {
+  const ratio = value / of;
+
+  return Math.abs(ratio - Math.round(ratio)) < GRID_TOLERANCE;
 }
 
 /**
@@ -223,19 +277,24 @@ export function nudgeByCoarseStep(spec: FieldSpec, value: number, direction: 1 |
  * 70px apart. Ticks are tiered: tall for labels, medium for coarse steps, short for fine steps.
  */
 export function listRulerTicks(spec: FieldSpec, value: number, ticksEachSide: number) {
-  const center = Math.round(value / spec.step);
-  const fraction = value / spec.step - center;
-  const coarseEvery = Math.max(1, Math.round(spec.coarseStep / spec.step));
-  const labelEvery =
-    [1, 2, 5, 10, 20, 50, 100]
-      .map((factor) => factor * coarseEvery)
-      .find((every) => every * RULER_TICK_PX >= MIN_LABEL_GAP_PX) ?? 100 * coarseEvery;
+  const exact = toTicks(spec, value);
+  const center = Math.round(exact);
+  const fraction = exact - center;
 
   return Array.from({ length: ticksEachSide * 2 + 1 }, (_, index): RulerTick => {
     const offset = index - ticksEachSide;
-    const unit = center + offset;
-    const tickValue = Number((unit * spec.step).toFixed(spec.digits));
-    const tier = unit % labelEvery === 0 ? "label" : unit % coarseEvery === 0 ? "coarse" : "fine";
+    const tickValue = fromTicks(spec, center + offset);
+    const step = fineStepAt(spec, tickValue);
+    const coarseEvery = Math.max(1, Math.round(spec.coarseStep / step));
+    const labelEvery =
+      [1, 2, 5, 10, 20, 50, 100]
+        .map((factor) => factor * coarseEvery)
+        .find((every) => every * RULER_TICK_PX >= MIN_LABEL_GAP_PX) ?? 100 * coarseEvery;
+    const tier = isMultipleOf(tickValue, labelEvery * step)
+      ? "label"
+      : isMultipleOf(tickValue, spec.coarseStep)
+        ? "coarse"
+        : "fine";
 
     return {
       inRange: tickValue >= spec.min && tickValue <= spec.max,

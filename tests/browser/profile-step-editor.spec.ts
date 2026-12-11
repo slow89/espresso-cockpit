@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { REVISION_MARKER_KEY } from "../../src/lib/profile-library";
-import type { ProfileRecord, WorkflowProfile } from "../../src/rest/types";
+import type { ProfileRecord } from "../../src/rest/types";
 import {
   assertNoAppErrors,
   assertNoCriticalOverflow,
@@ -9,13 +9,26 @@ import {
   expect,
   test,
 } from "./fixtures";
-import { button, editor, libraryRow, messageStrip, openEditor } from "./profile-editor-helpers";
+import {
+  button,
+  dragRuler,
+  editor,
+  libraryRow,
+  messageStrip,
+  openEditor,
+  profileOf,
+  rulerValue,
+  stepColumns,
+  stepHeading,
+  stepRows,
+  tile,
+  withStep,
+} from "./profile-editor-helpers";
 
 // The seeded dates are UTC, and the collision message shows local time.
 test.use({ timezoneId: "UTC" });
 
 const fakeBridge = "http://127.0.0.1:18080";
-const tickPx = 14;
 const screenshotProjects = new Set([
   "tablet-7-landscape",
   "tablet-sm-portrait",
@@ -23,62 +36,6 @@ const screenshotProjects = new Set([
 ]);
 const bothVisibleMessage =
   "Saved, but the earlier version couldn't be hidden. Both versions are now visible.";
-
-function stepRows(page: Page) {
-  return page.getByTestId("step-row");
-}
-
-function stepColumns(page: Page) {
-  return page.getByTestId("step-chart").getByRole("button");
-}
-
-function stepHeading(page: Page) {
-  return editor(page).getByRole("button", { name: /^Step \d+ of \d+ ·/ });
-}
-
-function tile(page: Page, label: string) {
-  return editor(page).getByRole("button", { name: new RegExp(`^${label}`) });
-}
-
-function rulerValue(page: Page) {
-  return page.getByTestId("ruler-value");
-}
-
-/** Drags the ruler's rail by whole ticks. Dragging left raises the value. */
-async function dragRuler(page: Page, ticksUp: number) {
-  const box = await page.getByTestId("ruler-rail").boundingBox();
-
-  if (!box) {
-    throw new Error("The ruler isn't showing");
-  }
-
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.mouse.move(x - ticksUp * tickPx, y, { steps: Math.abs(ticksUp) * 2 + 1 });
-  await page.mouse.up();
-}
-
-function profileOf(records: ProfileRecord[], id: string) {
-  const record = records.find((entry) => entry.id === id);
-
-  if (!record) {
-    throw new Error(`The fake Bridge holds no ${id}`);
-  }
-
-  return record;
-}
-
-function withStep(profile: WorkflowProfile, index: number, patch: Record<string, unknown>) {
-  return {
-    ...profile,
-    steps: profile.steps?.map((step, position) =>
-      position === index ? { ...step, ...patch } : step,
-    ),
-  };
-}
 
 /** Every `PUT …/visibility` the page sends. */
 function watchVisibilityWrites(page: Page) {

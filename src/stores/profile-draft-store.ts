@@ -5,8 +5,10 @@ import { persist } from "zustand/middleware";
 import {
   createStepKeys,
   discardDraftChanges,
+  editBeverageType,
+  editProfileValue,
+  editStep,
   editStepName,
-  editStepValue,
   editTextField,
   getWaitingDraft,
   openEditDraft,
@@ -14,7 +16,8 @@ import {
   type ProfileDraft,
   type ProfileTextField,
 } from "@/lib/profile-draft";
-import type { StepFieldKey } from "@/lib/profile-fields";
+import type { BeverageType, ProfileFieldKey } from "@/lib/profile-settings";
+import { stepMemorySchema, type StepEdit } from "@/lib/profile-step-edits";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { workflowProfileSchema, type ProfileRecord, type WorkflowProfile } from "@/rest/types";
 
@@ -25,6 +28,8 @@ const storedProfileDraftSchema = z.object({
   selectedStepKey: z.string(),
   source: z.object({ recordId: z.string(), title: z.string() }),
   stepKeys: z.array(z.string()),
+  // Drafts stored before Steps remembered anything start with nothing remembered.
+  stepMemory: z.record(z.string(), stepMemorySchema).default({}),
 });
 
 type StoredProfileDraftState = Pick<ProfileDraftState, "current" | "isDroppedDraftNoticePending">;
@@ -37,9 +42,11 @@ interface ProfileDraftState {
   discardChanges: () => void;
   dismissDroppedDraftNotice: () => void;
   editRecord: (record: ProfileRecord) => void;
+  editStep: (stepKey: string, edit: StepEdit) => void;
   selectStep: (stepKey: string) => void;
+  setBeverageType: (type: BeverageType) => void;
+  setProfileValue: (field: ProfileFieldKey, value: number) => void;
   setStepName: (stepKey: string, name: string) => void;
-  setStepValue: (stepKey: string, field: StepFieldKey, value: number) => void;
   setTextField: (field: ProfileTextField, value: string) => void;
 }
 
@@ -101,10 +108,12 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
         discardChanges: () => update(discardDraftChanges),
         dismissDroppedDraftNotice: () => set({ isDroppedDraftNoticePending: false }),
         editRecord: (record) => set(({ current }) => ({ current: openEditDraft(current, record) })),
+        editStep: (stepKey, edit) => update((current) => editStep(current, stepKey, edit)),
         selectStep: (stepKey) => update((current) => selectStep(current, stepKey)),
+        setBeverageType: (type) => update((current) => editBeverageType(current, type)),
+        setProfileValue: (field, value) =>
+          update((current) => editProfileValue(current, field, value)),
         setStepName: (stepKey, name) => update((current) => editStepName(current, stepKey, name)),
-        setStepValue: (stepKey, field, value) =>
-          update((current) => editStepValue(current, stepKey, field, value)),
         setTextField: (field, value) => update((current) => editTextField(current, field, value)),
       };
     },

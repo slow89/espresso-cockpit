@@ -1,10 +1,12 @@
 import { Settings2 } from "lucide-react";
 
 import { getSelectedStepIndex, type ProfileDraft } from "@/lib/profile-draft";
-import { formatStepGoal, getStepName } from "@/lib/profile-fields";
+import { getProfileFlagLevel, getStepFlagLevel } from "@/lib/profile-flags";
+import { formatStepGoal, getStepName } from "@/lib/profile-step";
 import { cn } from "@/lib/utils";
 
 import type { EditorPanel } from "./step-panel";
+import { FlagDot } from "./value-tile";
 
 const selectedRowClassName = "bg-highlight/12 shadow-[inset_3px_0_0_rgba(208,169,84,0.9)]";
 
@@ -31,7 +33,8 @@ export function StepList({ current, onSelectStep, onShowProfileSettings, panel }
         type="button"
       >
         <Settings2 aria-hidden className="size-4" />
-        Profile settings
+        <span className="min-w-0 flex-1 truncate">Profile settings</span>
+        <FlagDot level={getProfileFlagLevel(current.draft)} />
       </button>
 
       <div className="min-h-0 flex-1 overflow-y-auto" data-testid="step-list">
@@ -58,6 +61,7 @@ export function StepList({ current, onSelectStep, onShowProfileSettings, panel }
               <span className="min-w-0 flex-1 truncate text-[0.8rem] font-medium">
                 {getStepName(step, index)}
               </span>
+              <FlagDot level={getStepFlagLevel(step)} />
               <span className="shrink-0 font-mono text-[0.66rem] tabular-nums text-muted-foreground">
                 {formatStepGoal(step)}
               </span>

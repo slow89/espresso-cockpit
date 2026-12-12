@@ -6,6 +6,8 @@
 
 **Blocked by:** None — can start immediately
 
+**Issue:** [#31](https://github.com/slow89/espresso-cockpit/issues/31)
+
 **Status:** done
 
 - [x] The Profiles tab has a **Library | Shot setup** switch, with Library as the default. Shot setup holds today's setup controls, unchanged.

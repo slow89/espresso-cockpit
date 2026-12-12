@@ -6,6 +6,8 @@
 
 **Blocked by:** [02 — Open a profile in the editor and save its title, author, and notes](02-editor-title-author-notes.md)
 
+**Issue:** [#33](https://github.com/slow89/espresso-cockpit/issues/33)
+
 **Status:** done
 
 - [x] A draft with unsaved changes shows a chip in the loaded-profile strip: "✎ *Title* · Resume", which opens the editor.

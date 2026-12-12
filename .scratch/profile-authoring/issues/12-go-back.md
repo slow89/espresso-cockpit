@@ -6,6 +6,8 @@
 
 **Blocked by:** [08 — The dial-in loop](08-dial-in-loop.md), [11 — Read a profile's History](11-read-history.md)
 
+**Issue:** [#42](https://github.com/slow89/espresso-cockpit/issues/42)
+
 **Status:** ready-for-agent
 
 - [ ] A version offers one primary action: **Go back to this version**, **Go to this version** on a newer one, or **Go back & use** when the profile is loaded.

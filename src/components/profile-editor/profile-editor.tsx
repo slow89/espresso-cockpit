@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
+import { Toaster } from "sonner";
 
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
 import {
@@ -12,6 +13,7 @@ import { isLinkedRecord } from "@/lib/profile-library";
 import { describeCollision, getSaveDecision } from "@/lib/profile-save";
 import type { ProfileFieldKey } from "@/lib/profile-settings";
 import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
+import { PROFILE_EDITOR_TOASTER_ID } from "@/lib/toast";
 import { useBridgeSettingsQuery, useSaveProfileMutation } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
@@ -20,6 +22,7 @@ import { EditorHeader } from "./editor-header";
 import { EditorRuler } from "./editor-ruler";
 import { EditorMessageStrip, type EditorMessage } from "./editor-message-strip";
 import { ProfileSettingsPanel } from "./profile-settings-panel";
+import { revealStep } from "./reveal-step";
 import { StepChart } from "./step-chart";
 import { StepList } from "./step-list";
 import { StepPanel, type EditorPanel } from "./step-panel";
@@ -110,13 +113,13 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
 
     // Awaited rather than given to `mutate` callbacks, which don't run if the operator leaves the
     // editor before the Bridge answers. A failure is shown from the mutation's `error`.
-    const savedFrom = current.draft;
+    const savedFrom = current;
     const outcome = await saveMutation
-      .mutateAsync({ decision: save, library, savedFrom })
+      .mutateAsync({ decision: save, library, savedFrom: savedFrom.draft })
       .catch(() => null);
 
     if (outcome?.kind === "saved") {
-      completeSave(current.source.recordId, savedFrom, outcome.record);
+      completeSave(savedFrom, outcome.record);
       selectRecord(outcome.record.id);
     }
   }
@@ -136,12 +139,10 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     setSheet(null);
   }
 
-  function showStep(stepKey: string, scrollTarget: "step-row" | "step-column") {
+  function showStep(stepKey: string) {
     selectStep(stepKey);
     setPanel("step");
-    document
-      .querySelector(`[data-${scrollTarget}="${stepKey}"]`)
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    revealStep(stepKey);
   }
 
   return (
@@ -169,7 +170,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)]">
         <StepList
           current={current}
-          onSelectStep={(stepKey) => showStep(stepKey, "step-column")}
+          onSelectStep={showStep}
           onShowProfileSettings={() => setPanel("profile")}
           panel={panel}
         />
@@ -177,7 +178,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto px-2 py-1.5"
           data-testid="editor-panel"
         >
-          <StepChart current={current} onSelectStep={(stepKey) => showStep(stepKey, "step-row")} />
+          <StepChart current={current} onSelectStep={showStep} />
           {panel === "profile" ? (
             <ProfileSettingsPanel
               boundField={boundProfileField}
@@ -205,6 +206,14 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
             ? { field: boundProfileField, kind: "profile" }
             : { field: boundStepField, kind: "step" }
         }
+      />
+
+      {/* Above the ruler and right of the Step list, so a toast covers neither one's buttons. */}
+      <Toaster
+        id={PROFILE_EDITOR_TOASTER_ID}
+        offset={{ bottom: "7.75rem", right: "0.5rem" }}
+        position="bottom-right"
+        toastOptions={{ unstyled: true }}
       />
 
       {sheet ? (

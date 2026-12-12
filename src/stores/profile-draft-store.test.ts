@@ -12,11 +12,13 @@ const profile = {
 };
 const draft = {
   base: profile,
+  baseStepKeys: ["s1", "s2"],
   draft: { ...profile, notes: "Mid-edit." },
   kind: "edit",
   selectedStepKey: "s1",
   source: { recordId: "house", title: "House" },
   stepKeys: ["s1", "s2"],
+  stepKeysMinted: 2,
   stepMemory: { s2: { caps: { pressure: { range: 0.6, value: 4 } } } },
 };
 
@@ -41,6 +43,34 @@ describe("restoring the stored draft", () => {
     const { stepMemory: _memory, ...beforeMemory } = draft;
 
     expect(restoreStoredDraftState({ current: beforeMemory }).current?.stepMemory).toEqual({});
+  });
+
+  it("lines up the base Steps of a draft stored before Steps could be reordered by index", () => {
+    const { baseStepKeys: _base, stepKeysMinted: _minted, ...beforeReorder } = draft;
+    const reordered = {
+      ...beforeReorder,
+      draft: { ...profile, steps: [...profile.steps, profile.steps[1]] },
+      selectedStepKey: "s3",
+      stepKeys: ["s1", "s2", "s3"],
+    };
+
+    expect(restoreStoredDraftState({ current: reordered }).current).toMatchObject({
+      baseStepKeys: ["s1", "s2"],
+      stepKeysMinted: 3,
+    });
+  });
+
+  it.each([
+    ["the same key twice", { stepKeys: ["s1", "s1"] }],
+    ["a key for every Step but one", { stepKeys: ["s1"] }],
+    ["base keys that don't match the base Steps", { baseStepKeys: ["s1", "s2", "s3"] }],
+    ["the same base key twice", { baseStepKeys: ["s2", "s2"] }],
+    ["a key past the ones it has issued", { stepKeys: ["s1", "s4"] }],
+  ])("drops a draft holding %s, and owes a notice", (_, broken) => {
+    expect(restoreStoredDraftState({ current: { ...draft, ...broken } })).toEqual({
+      current: null,
+      isDroppedDraftNoticePending: true,
+    });
   });
 
   it("drops a draft this build can't read, and owes a notice", () => {
@@ -128,12 +158,12 @@ describe("useProfileDraftStore", () => {
     const store = useProfileDraftStore.getState();
 
     store.editRecord({ id: "house", profile });
-    const savedFrom = useProfileDraftStore.getState().current?.draft ?? profile;
+    const savedFrom = useProfileDraftStore.getState().current!;
 
     store.editRecord({ id: "turbo", profile: { ...profile, title: "Turbo" } });
     const turboDraft = useProfileDraftStore.getState().current;
 
-    store.completeSave("house", savedFrom, { id: "house-v2", profile: { ...profile, notes: "x" } });
+    store.completeSave(savedFrom, { id: "house-v2", profile: { ...profile, notes: "x" } });
 
     expect(useProfileDraftStore.getState().current).toBe(turboDraft);
   });

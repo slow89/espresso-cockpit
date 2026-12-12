@@ -31,8 +31,12 @@ export type ProfileDraft = {
   base: WorkflowProfile;
   /** The complete profile as the Bridge returned it, with the operator's edits. */
   draft: WorkflowProfile;
-  /** One stable key per draft Step, in order, so the selection follows a Step. */
+  /** One stable key per draft Step, in order, so the selection and edits follow a Step. */
   stepKeys: string[];
+  /** The key of each base Step, in base order. A draft key missing here is a Step the draft added. */
+  baseStepKeys: string[];
+  /** How many Step keys the draft has issued. It never goes down, so no key is ever issued twice. */
+  stepKeysMinted: number;
   /** The Step the editor shows, so Resume lands where the operator left off. */
   selectedStepKey: string;
   /** What each Step remembers while the draft is open, by Step key. */
@@ -51,11 +55,13 @@ export function openEditDraft(current: ProfileDraft | null, record: ProfileRecor
 
   return {
     base: record.profile,
+    baseStepKeys: stepKeys,
     draft: record.profile,
     kind: "edit",
     selectedStepKey: stepKeys[0] ?? "",
     source: { recordId: record.id, title: getProfileTitle(record.profile) },
     stepKeys,
+    stepKeysMinted: stepKeys.length,
     stepMemory: {},
   };
 }
@@ -108,9 +114,9 @@ export function editStepName(current: ProfileDraft, stepKey: string, name: strin
   }));
 }
 
-/** The base's version of a draft Step. Steps can't be reordered yet, so they line up by index. */
+/** The base's version of a draft Step, by key. A Step the draft added has none. */
 function findBaseStep(current: ProfileDraft, stepKey: string): ProfileStep | undefined {
-  return current.base.steps?.[current.stepKeys.indexOf(stepKey)];
+  return current.base.steps?.[current.baseStepKeys.indexOf(stepKey)];
 }
 
 function updateStep(
@@ -190,9 +196,46 @@ export function getWaitingDraft(current: ProfileDraft | null) {
   return current && hasUnsavedChanges(current) ? current : null;
 }
 
-/** Drops every unsaved change in one go: the draft goes back to its base and forgets the rest. */
+/**
+ * Drops every unsaved change in one go: the draft goes back to its base, Steps it deleted come back
+ * with their keys, and it forgets the rest. The selection stays on a Step that's still there.
+ */
 export function discardDraftChanges(current: ProfileDraft): ProfileDraft {
-  return { ...current, draft: current.base, stepMemory: {} };
+  const stepKeys = current.baseStepKeys;
+
+  return {
+    ...current,
+    draft: current.base,
+    selectedStepKey: stepKeys.includes(current.selectedStepKey)
+      ? current.selectedStepKey
+      : (stepKeys[0] ?? ""),
+    stepKeys,
+    stepMemory: {},
+  };
+}
+
+/**
+ * Moves the draft onto what a Save wrote, which is a new record after a Revision. The draft moves
+ * too, unless it was edited while the save was in flight, in which case those edits stay unsaved on
+ * top of the new base. The Bridge writes Steps in the order sent, so the base keys are the ones the
+ * Save started from. A draft of another profile, opened while the save was in flight, is left alone.
+ */
+export function rebaseAfterSave(
+  current: ProfileDraft,
+  savedFrom: ProfileDraft,
+  written: ProfileRecord,
+): ProfileDraft {
+  if (current.source.recordId !== savedFrom.source.recordId) {
+    return current;
+  }
+
+  return {
+    ...current,
+    base: written.profile,
+    baseStepKeys: savedFrom.stepKeys,
+    draft: current.draft === savedFrom.draft ? written.profile : current.draft,
+    source: { recordId: written.id, title: getProfileTitle(written.profile) },
+  };
 }
 
 /**

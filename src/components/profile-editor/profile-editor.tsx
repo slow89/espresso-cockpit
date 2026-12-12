@@ -1,21 +1,29 @@
 import { useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
 import {
-  getSaveDecision,
+  getSelectedStepIndex,
   getTextFieldLock,
   hasUnsavedChanges,
   type ProfileDraft,
-  type ProfileTextField,
 } from "@/lib/profile-draft";
 import { isLinkedRecord } from "@/lib/profile-library";
-import { useUpdateProfileMutation } from "@/rest/queries";
+import { describeCollision, getSaveDecision } from "@/lib/profile-save";
+import type { ProfileFieldKey } from "@/lib/profile-settings";
+import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
+import { useBridgeSettingsQuery, useSaveProfileMutation } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
+import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { EditorHeader } from "./editor-header";
+import { EditorRuler } from "./editor-ruler";
 import { EditorMessageStrip, type EditorMessage } from "./editor-message-strip";
 import { ProfileSettingsPanel } from "./profile-settings-panel";
-import { TextSheet } from "./text-sheet";
+import { StepChart } from "./step-chart";
+import { StepList } from "./step-list";
+import { StepPanel, type EditorPanel } from "./step-panel";
+import { EditorTextSheet, type SheetTarget } from "./text-sheet";
 
 interface ProfileEditorProps {
   current: ProfileDraft;
@@ -23,57 +31,117 @@ interface ProfileEditorProps {
 
 /** The full-screen editor over the nav. It shows the one Profile Draft and never names a profile. */
 export function ProfileEditor({ current }: ProfileEditorProps) {
+  const navigate = useNavigate();
   const view = useProfileLibrary();
   const completeSave = useProfileDraftStore((state) => state.completeSave);
   const discardChanges = useProfileDraftStore((state) => state.discardChanges);
+  const selectStep = useProfileDraftStore((state) => state.selectStep);
+  const setStepName = useProfileDraftStore((state) => state.setStepName);
   const setTextField = useProfileDraftStore((state) => state.setTextField);
-  const updateProfileMutation = useUpdateProfileMutation();
-  // Temporary interaction state: which field the text sheet is open on.
-  const [sheetField, setSheetField] = useState<ProfileTextField | null>(null);
+  const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
+  const saveMutation = useSaveProfileMutation();
+  const { data: bridgeSettings } = useBridgeSettingsQuery();
+  // Temporary interaction state: what the panel shows, which value the ruler is bound to on a Step
+  // and in Profile settings, and what the text sheet is open on.
+  const [panel, setPanel] = useState<EditorPanel>("step");
+  const [boundField, setBoundField] = useState<StepFieldKey>("target");
+  const [boundProfileField, setBoundProfileField] = useState<ProfileFieldKey>("tank_temperature");
+  const [sheet, setSheet] = useState<SheetTarget | null>(null);
+  const selectedStep = current.draft.steps?.[getSelectedStepIndex(current)];
+  // A value that's been turned off, or that this Step doesn't show, hands the ruler to the target.
+  const boundStepField =
+    selectedStep && isStepFieldShown(selectedStep, boundField) ? boundField : "target";
   const library = view.isRead ? view.library : null;
   const source = library?.recordById(current.source.recordId);
   const isLoaded = Boolean(source && isLinkedRecord(view.link, source));
   const lockReason = getTextFieldLock(library, current);
   const save = getSaveDecision(library, current);
-  const messages: EditorMessage[] = [
+  const messages = [
     view.error ? { text: view.error.message, tone: "error" } : null,
-    updateProfileMutation.error
-      ? { text: updateProfileMutation.error.message, tone: "error" }
-      : null,
+    ...describeSaveResult(),
     lockReason ? { text: lockReason, tone: "muted" } : null,
-    updateProfileMutation.isPending ? { text: "Save: saving…", tone: "muted" } : null,
+    saveMutation.isPending ? { text: "Save: saving…", tone: "muted" } : null,
     save.kind === "blocked" ? { text: save.reason, tone: "muted" } : null,
   ].filter((message): message is EditorMessage => message != null);
 
+  /**
+   * What the last Save found. A failure or a collision applies while the draft is still what was
+   * saved, and a failed hide until the next Save, since it's about the library rather than the draft.
+   */
+  function describeSaveResult(): EditorMessage[] {
+    const { data, error, variables } = saveMutation;
+    const isSameDraft = variables?.savedFrom === current.draft;
+
+    if (error && isSameDraft) {
+      return [{ text: error.message, tone: "error" }];
+    }
+
+    if (data?.kind === "collision" && isSameDraft) {
+      const { collision } = data;
+      const action =
+        collision.kind === "visible"
+          ? { label: "Open", onClick: () => openInLibrary(collision.record.id) }
+          : undefined;
+
+      return [{ action, text: describeCollision(collision), tone: "warning" }];
+    }
+
+    if (data?.kind === "saved" && data.bothVisible && current.base === data.record.profile) {
+      return [
+        {
+          text: "Saved, but the earlier version couldn't be hidden. Both versions are now visible.",
+          tone: "warning",
+        },
+      ];
+    }
+
+    return [];
+  }
+
+  function openInLibrary(recordId: string) {
+    selectRecord(recordId);
+    void navigate({ to: "/workflows" });
+  }
+
   async function handleSave() {
-    if (save.kind !== "update-in-place") {
+    if (save.kind === "blocked" || !library) {
       return;
     }
 
     // Awaited rather than given to `mutate` callbacks, which don't run if the operator leaves the
-    // editor before the Bridge answers. The failure is shown from the mutation's `error`.
+    // editor before the Bridge answers. A failure is shown from the mutation's `error`.
     const savedFrom = current.draft;
-    const written = await updateProfileMutation
-      .mutateAsync({ id: save.recordId, profile: save.profile })
+    const outcome = await saveMutation
+      .mutateAsync({ decision: save, library, savedFrom })
       .catch(() => null);
 
-    if (written) {
-      completeSave(save.recordId, savedFrom, written.profile);
+    if (outcome?.kind === "saved") {
+      completeSave(current.source.recordId, savedFrom, outcome.record);
+      selectRecord(outcome.record.id);
     }
   }
 
   function handleDiscard() {
-    updateProfileMutation.reset();
+    saveMutation.reset();
     discardChanges();
   }
 
-  function handleSheetDone(value: string) {
-    if (sheetField) {
-      setTextField(sheetField, value);
+  function handleSheetDone(text: string) {
+    if (sheet?.kind === "profile") {
+      setTextField(sheet.field, text);
+    } else if (sheet?.kind === "step-name") {
+      setStepName(sheet.stepKey, text);
     }
 
-    updateProfileMutation.reset();
-    setSheetField(null);
+    setSheet(null);
+  }
+
+  function showStep(stepKey: string, scrollTarget: "step-row" | "step-column") {
+    selectStep(stepKey);
+    setPanel("step");
+    document
+      .querySelector(`[data-${scrollTarget}="${stepKey}"]`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }
 
   return (
@@ -89,28 +157,64 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           isUnsaved: hasUnsavedChanges(current),
         }}
         draft={current.draft}
-        isSaving={updateProfileMutation.isPending}
-        isSaveDisabled={save.kind === "blocked" || updateProfileMutation.isPending}
+        isSaving={saveMutation.isPending}
+        isSaveDisabled={save.kind === "blocked" || saveMutation.isPending}
         isTitleLocked={Boolean(lockReason)}
         onDiscard={handleDiscard}
-        onEditTitle={() => setSheetField("title")}
+        onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
         onSave={handleSave}
       />
       <EditorMessageStrip messages={messages} />
-      <ProfileSettingsPanel
-        draft={current.draft}
-        isLocked={Boolean(lockReason)}
-        onEdit={setSheetField}
+
+      <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)]">
+        <StepList
+          current={current}
+          onSelectStep={(stepKey) => showStep(stepKey, "step-column")}
+          onShowProfileSettings={() => setPanel("profile")}
+          panel={panel}
+        />
+        <div
+          className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto px-2 py-1.5"
+          data-testid="editor-panel"
+        >
+          <StepChart current={current} onSelectStep={(stepKey) => showStep(stepKey, "step-row")} />
+          {panel === "profile" ? (
+            <ProfileSettingsPanel
+              boundField={boundProfileField}
+              draft={current.draft}
+              isLocked={Boolean(lockReason)}
+              onBindField={setBoundProfileField}
+              onEdit={(field) => setSheet({ field, kind: "profile" })}
+            />
+          ) : (
+            <StepPanel
+              boundField={boundStepField}
+              current={current}
+              isFullGatewayMode={bridgeSettings?.gatewayMode === "full"}
+              onBindField={setBoundField}
+              onEditName={(stepKey) => setSheet({ kind: "step-name", stepKey })}
+            />
+          )}
+        </div>
+      </div>
+
+      <EditorRuler
+        current={current}
+        target={
+          panel === "profile"
+            ? { field: boundProfileField, kind: "profile" }
+            : { field: boundStepField, kind: "step" }
+        }
       />
 
-      {sheetField ? (
-        <TextSheet
+      {sheet ? (
+        <EditorTextSheet
           current={current}
-          field={sheetField}
-          key={sheetField}
+          key={sheet.kind === "profile" ? sheet.field : `step-${sheet.stepKey}`}
           library={library}
-          onClose={() => setSheetField(null)}
+          onClose={() => setSheet(null)}
           onDone={handleSheetDone}
+          target={sheet}
         />
       ) : null}
     </div>

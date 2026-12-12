@@ -1,6 +1,8 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import type { ProfileLibrary } from "@/lib/profile-library";
 import { createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
+import { saveProfile, type WritableSaveDecision } from "@/rest/profile-commands";
 import { queryClient } from "@/rest/query-client";
 import { type MachineStateChange, type ProfileRecord, type WorkflowProfile } from "@/rest/types";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
@@ -192,21 +194,48 @@ export function useUpdateWorkflowMutation() {
   });
 }
 
-/** A title, author, or notes change, written in place. The library is refetched afterwards. */
-export function useUpdateProfileMutation() {
+/**
+ * Saves a Profile Draft: a Revision, or a title, author, or notes change in place. What was written
+ * goes into the cached library straight away, and the library is refetched afterwards.
+ * `savedFrom` is the draft as it was when Save was tapped, so the editor can tell whether a
+ * message about this Save still applies.
+ */
+export function useSaveProfileMutation() {
   const client = useQueryClient();
   const gatewayOrigin = useGatewayOrigin();
 
   return useMutation({
-    mutationFn: ({ id, profile }: { id: string; profile: WorkflowProfile }) =>
-      getClient(gatewayOrigin).updateProfile(id, profile),
-    onSuccess: async (written) => {
-      client.setQueryData<ProfileRecord[]>(bridgeQueryKeys.profiles(gatewayOrigin), (records) =>
-        records?.map((record) => (record.id === written.id ? written : record)),
-      );
-      await client.invalidateQueries({ queryKey: bridgeQueryKeys.profiles(gatewayOrigin) });
+    mutationFn: ({
+      decision,
+      library,
+    }: {
+      decision: WritableSaveDecision;
+      library: ProfileLibrary;
+      savedFrom: WorkflowProfile;
+    }) => saveProfile(getClient(gatewayOrigin), library, decision),
+    onSuccess: (outcome) => {
+      if (outcome.kind === "saved") {
+        client.setQueryData<ProfileRecord[]>(
+          bridgeQueryKeys.profiles(gatewayOrigin),
+          (records) => records && applySave(records, outcome.record, outcome.hiddenId),
+        );
+      }
     },
+    onSettled: () =>
+      client.invalidateQueries({ queryKey: bridgeQueryKeys.profiles(gatewayOrigin) }),
   });
+}
+
+function applySave(records: ProfileRecord[], written: ProfileRecord, hiddenId: string | null) {
+  const updated = records.map((record) => {
+    if (record.id === written.id) {
+      return written;
+    }
+
+    return record.id === hiddenId ? { ...record, visibility: "hidden" as const } : record;
+  });
+
+  return updated.some((record) => record.id === written.id) ? updated : [...updated, written];
 }
 
 export function useUpdatePresenceSettingsMutation() {

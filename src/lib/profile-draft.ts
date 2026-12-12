@@ -4,16 +4,26 @@ import {
   runsTheSame,
   type ProfileLibrary,
 } from "@/lib/profile-library";
+import {
+  readBeverageType,
+  readProfileValue,
+  type BeverageType,
+  type ProfileFieldKey,
+} from "@/lib/profile-settings";
+import type { ProfileStep } from "@/lib/profile-step";
+import {
+  applyStepEdit,
+  withStoredForm,
+  type StepEdit,
+  type StepMemory,
+} from "@/lib/profile-step-edits";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
 /** The profile fields the editor's text sheet changes. */
 export type ProfileTextField = "author" | "notes" | "title";
 
-/**
- * The one Profile Draft, as the tablet stores it. Later tickets add New and Fork drafts, and the
- * per-Step state the Step editor needs.
- */
+/** The one Profile Draft, as the tablet stores it. Later tickets add New and Fork drafts. */
 export type ProfileDraft = {
   kind: "edit";
   source: { recordId: string; title: string };
@@ -21,13 +31,15 @@ export type ProfileDraft = {
   base: WorkflowProfile;
   /** The complete profile as the Bridge returned it, with the operator's edits. */
   draft: WorkflowProfile;
+  /** One stable key per draft Step, in order, so the selection follows a Step. */
+  stepKeys: string[];
+  /** The Step the editor shows, so Resume lands where the operator left off. */
+  selectedStepKey: string;
+  /** What each Step remembers while the draft is open, by Step key. */
+  stepMemory: Record<string, StepMemory>;
 };
 
 export type TitleProblem = { kind: "empty" } | { kind: "taken"; by: ProfileRecord };
-
-export type SaveDecision =
-  | { kind: "blocked"; reason: string }
-  | { kind: "update-in-place"; profile: WorkflowProfile; recordId: string };
 
 /** Seeds a draft from a library record, or resumes the waiting one if it's of the same record. */
 export function openEditDraft(current: ProfileDraft | null, record: ProfileRecord): ProfileDraft {
@@ -35,11 +47,90 @@ export function openEditDraft(current: ProfileDraft | null, record: ProfileRecor
     return current;
   }
 
+  const stepKeys = createStepKeys(record.profile.steps?.length ?? 0);
+
   return {
     base: record.profile,
     draft: record.profile,
     kind: "edit",
+    selectedStepKey: stepKeys[0] ?? "",
     source: { recordId: record.id, title: getProfileTitle(record.profile) },
+    stepKeys,
+    stepMemory: {},
+  };
+}
+
+export function createStepKeys(count: number) {
+  return Array.from({ length: count }, (_, index) => `s${index + 1}`);
+}
+
+/** The selected Step's position. A key that's gone falls back to the first Step. */
+export function getSelectedStepIndex(current: ProfileDraft) {
+  return Math.max(0, current.stepKeys.indexOf(current.selectedStepKey));
+}
+
+export function selectStep(current: ProfileDraft, stepKey: string): ProfileDraft {
+  return current.stepKeys.includes(stepKey) ? { ...current, selectedStepKey: stepKey } : current;
+}
+
+/**
+ * Applies one edit to one Step. Every other value, in every Step, stays exactly as stored, and a
+ * value returned to the base's comes back in the base's stored form.
+ */
+export function editStep(current: ProfileDraft, stepKey: string, edit: StepEdit): ProfileDraft {
+  const step = current.draft.steps?.[current.stepKeys.indexOf(stepKey)];
+
+  if (!step) {
+    return current;
+  }
+
+  const memory = current.stepMemory[stepKey] ?? {};
+  const result = applyStepEdit(step, findBaseStep(current, stepKey), memory, edit);
+  const edited = updateStep(current, stepKey, () => result.step);
+
+  return result.memory === memory
+    ? edited
+    : { ...edited, stepMemory: { ...current.stepMemory, [stepKey]: result.memory } };
+}
+
+/**
+ * Sets a Step's name, trimmed. A blank name stays blank, and displays as "Step N". Typing the name
+ * back restores the base's exact stored form, so an undone edit leaves nothing to save.
+ */
+export function editStepName(current: ProfileDraft, stepKey: string, name: string): ProfileDraft {
+  const baseName = findBaseStep(current, stepKey)?.name;
+  const nextName = name.trim();
+  const storedBaseName = typeof baseName === "string" ? baseName : undefined;
+
+  return updateStep(current, stepKey, (step) => ({
+    ...step,
+    name: nextName === (storedBaseName?.trim() ?? "") ? baseName : nextName,
+  }));
+}
+
+/** The base's version of a draft Step. Steps can't be reordered yet, so they line up by index. */
+function findBaseStep(current: ProfileDraft, stepKey: string): ProfileStep | undefined {
+  return current.base.steps?.[current.stepKeys.indexOf(stepKey)];
+}
+
+function updateStep(
+  current: ProfileDraft,
+  stepKey: string,
+  update: (step: ProfileStep) => ProfileStep,
+): ProfileDraft {
+  const index = current.stepKeys.indexOf(stepKey);
+  const steps = current.draft.steps;
+
+  if (!steps?.[index]) {
+    return current;
+  }
+
+  return {
+    ...current,
+    draft: {
+      ...current.draft,
+      steps: steps.map((step, position) => (position === index ? update(step) : step)),
+    },
   };
 }
 
@@ -63,6 +154,29 @@ export function editTextField(
   };
 }
 
+/** Sets Tank preheat or Stop at volume. Moving back to the base's value restores its stored form. */
+export function editProfileValue(
+  current: ProfileDraft,
+  field: ProfileFieldKey,
+  value: number,
+): ProfileDraft {
+  const draft =
+    readProfileValue(current.base, field) === value
+      ? withStoredForm(current.draft, current.base, field)
+      : { ...current.draft, [field]: value };
+
+  return { ...current, draft };
+}
+
+export function editBeverageType(current: ProfileDraft, type: BeverageType): ProfileDraft {
+  const draft =
+    readBeverageType(current.base) === type
+      ? withStoredForm(current.draft, current.base, "beverage_type")
+      : { ...current.draft, beverage_type: type };
+
+  return { ...current, draft };
+}
+
 /** Unsaved means the draft differs from its base. Key order and explicit nulls aren't changes. */
 export function hasUnsavedChanges(current: ProfileDraft) {
   return JSON.stringify(canonicalize(current.base)) !== JSON.stringify(canonicalize(current.draft));
@@ -76,9 +190,9 @@ export function getWaitingDraft(current: ProfileDraft | null) {
   return current && hasUnsavedChanges(current) ? current : null;
 }
 
-/** Drops every unsaved change in one go: the draft goes back to its base. */
+/** Drops every unsaved change in one go: the draft goes back to its base and forgets the rest. */
 export function discardDraftChanges(current: ProfileDraft): ProfileDraft {
-  return { ...current, draft: current.base };
+  return { ...current, draft: current.base, stepMemory: {} };
 }
 
 /**
@@ -146,42 +260,4 @@ export function getTextFieldLock(library: ProfileLibrary | null, current: Profil
   }
 
   return null;
-}
-
-/** `library` is null until the Profile Library has been read, since titles can't be checked. */
-export function getSaveDecision(
-  library: ProfileLibrary | null,
-  current: ProfileDraft,
-): SaveDecision {
-  if (!hasUnsavedChanges(current)) {
-    return { kind: "blocked", reason: "Save: nothing has changed" };
-  }
-
-  if (!library) {
-    return { kind: "blocked", reason: "Save: waiting for the Profile Library" };
-  }
-
-  const titleProblem = findTitleProblem(library, current, current.draft.title);
-
-  if (titleProblem) {
-    return { kind: "blocked", reason: `Save: ${describeTitleProblem(titleProblem)}` };
-  }
-
-  // A PUT that changes what the machine runs moves the record to a new id and orphans its
-  // children, so it's never sent. Ticket 04 saves these as a Profile Revision instead.
-  if (!runsTheSame(current.base, current.draft)) {
-    return { kind: "blocked", reason: "Save: changes to how the profile runs can't be saved yet" };
-  }
-
-  // The fields lock on a Bundled Profile, but a draft edited before that was known still can't be
-  // written in place: the Bridge would refuse it.
-  if (library.recordById(current.source.recordId)?.isDefault) {
-    return { kind: "blocked", reason: "Save: a Bundled Profile's text can't change on its own" };
-  }
-
-  return {
-    kind: "update-in-place",
-    profile: { ...current.draft, title: current.draft.title?.trim() },
-    recordId: current.source.recordId,
-  };
 }

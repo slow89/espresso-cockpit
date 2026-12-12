@@ -15,6 +15,7 @@ import {
   libraryRow,
   messageStrip,
   openEditor,
+  showProfileSettings,
   titleButton,
 } from "./profile-editor-helpers";
 
@@ -51,6 +52,7 @@ test.describe("waiting profile draft", () => {
 
     await page.locator("nav").last().getByRole("link", { exact: true, name: "Profiles" }).click();
     await openEditor(page, "Turbo");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Mid-edit.");
     await button(page, "Library").click();
 
@@ -93,6 +95,7 @@ test.describe("waiting profile draft", () => {
 
     await expect(page).toHaveURL(/\/workflows\/edit$/);
     await expect(titleButton(page)).toContainText("Turbo");
+    await showProfileSettings(page);
     await expect(editor(page)).toContainText("Mid-edit.");
     await expect(editor(page).getByText("Draft", { exact: true })).toBeVisible();
     await assertTabletSizing(editor(page));
@@ -103,6 +106,7 @@ test.describe("waiting profile draft", () => {
     await expect(page).toHaveURL(/\/$/);
     await expect(brewProfileButton(page)).toHaveAccessibleName(/draft$/i);
     await page.goBack();
+    await showProfileSettings(page);
     await expect(editor(page)).toContainText("Mid-edit.");
     await page.goBack();
     await expect(page).toHaveURL(/\/workflows$/);
@@ -114,6 +118,7 @@ test.describe("waiting profile draft", () => {
     await openEditor(page, "Turbo", "Resume");
 
     await expect(replaceQuestion(page)).toHaveCount(0);
+    await showProfileSettings(page);
     await expect(editor(page)).toContainText("Mid-edit.");
     expect(
       (await app.readProfiles()).find((record) => record.id === "profile:turbo")?.profile.notes,
@@ -135,6 +140,7 @@ test.describe("waiting profile draft", () => {
     await expect(button(page, "Discard changes")).toHaveCount(0);
 
     await editText(page, /^Edit title: /, "Turbo light");
+    await showProfileSettings(page);
     await editText(page, "Edit notes", "Mid-edit.");
 
     await expect(button(page, "Discard changes")).toBeVisible();

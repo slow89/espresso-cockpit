@@ -17,6 +17,7 @@ import {
   getWaitingDraft,
   hasUnsavedChanges,
   openEditDraft,
+  rebaseAfterSave,
   selectStep,
   type ProfileDraft,
   type ProfileTextField,
@@ -70,11 +71,13 @@ describe("opening a draft", () => {
 
     expect(opened).toEqual({
       base: house.profile,
+      baseStepKeys: ["s1", "s2"],
       draft: house.profile,
       kind: "edit",
       selectedStepKey: "s1",
       source: { recordId: "house", title: "House" },
       stepKeys: ["s1", "s2"],
+      stepKeysMinted: 2,
       stepMemory: {},
     });
     expect(opened.draft).toHaveProperty("legacy_field");
@@ -199,6 +202,10 @@ describe("a waiting draft", () => {
     expect(getWaitingDraft(null)).toBeNull();
   });
 
+  it("keeps the selected Step when its changes are discarded", () => {
+    expect(discardDraftChanges(selectStep(waiting, "s2")).selectedStepKey).toBe("s2");
+  });
+
   it("goes back to its base when its changes are discarded, keeping its source", () => {
     const discarded = discardDraftChanges(waiting);
 
@@ -221,6 +228,37 @@ describe("a waiting draft", () => {
     expect(getReplaceDraftQuestion(draftOf(), turbo)).toBeNull();
     expect(getReplaceDraftQuestion(discardDraftChanges(waiting), turbo)).toBeNull();
     expect(getReplaceDraftQuestion(null, turbo)).toBeNull();
+  });
+});
+
+describe("finishing a Save", () => {
+  const written = record("house-v2", { profile: profile({ notes: "Saved." }) });
+
+  it("moves the base, the draft, and the source to what was written", () => {
+    const saving = edit(draftOf(), [["notes", "Saved."]]);
+    const saved = rebaseAfterSave(saving, saving, written);
+
+    expect(saved).toMatchObject({
+      base: written.profile,
+      draft: written.profile,
+      source: { recordId: "house-v2", title: "House" },
+    });
+    expect(hasUnsavedChanges(saved)).toBe(false);
+  });
+
+  it("keeps edits made while the Save was in flight unsaved on top of the new base", () => {
+    const saving = edit(draftOf(), [["notes", "Saved."]]);
+    const saved = rebaseAfterSave(edit(saving, [["author", "Sam"]]), saving, written);
+
+    expect(saved.base).toBe(written.profile);
+    expect(saved.draft.author).toBe("Sam");
+    expect(hasUnsavedChanges(saved)).toBe(true);
+  });
+
+  it("leaves a draft of another profile alone", () => {
+    const other = draftOf(record("turbo"));
+
+    expect(rebaseAfterSave(other, draftOf(), written)).toBe(other);
   });
 });
 

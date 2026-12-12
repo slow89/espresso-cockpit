@@ -110,13 +110,13 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
 
     // Awaited rather than given to `mutate` callbacks, which don't run if the operator leaves the
     // editor before the Bridge answers. A failure is shown from the mutation's `error`.
-    const savedFrom = current.draft;
+    const savedFrom = current;
     const outcome = await saveMutation
-      .mutateAsync({ decision: save, library, savedFrom })
+      .mutateAsync({ decision: save, library, savedFrom: savedFrom.draft })
       .catch(() => null);
 
     if (outcome?.kind === "saved") {
-      completeSave(current.source.recordId, savedFrom, outcome.record);
+      completeSave(savedFrom, outcome.record);
       selectRecord(outcome.record.id);
     }
   }

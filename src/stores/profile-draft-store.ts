@@ -12,25 +12,54 @@ import {
   editTextField,
   getWaitingDraft,
   openEditDraft,
+  rebaseAfterSave,
   selectStep,
   type ProfileDraft,
   type ProfileTextField,
 } from "@/lib/profile-draft";
 import type { BeverageType, ProfileFieldKey } from "@/lib/profile-settings";
 import { stepMemorySchema, type StepEdit } from "@/lib/profile-step-edits";
-import { getProfileTitle } from "@/lib/workflow-utils";
-import { workflowProfileSchema, type ProfileRecord, type WorkflowProfile } from "@/rest/types";
+import { workflowProfileSchema, type ProfileRecord } from "@/rest/types";
 
-const storedProfileDraftSchema = z.object({
-  base: workflowProfileSchema,
-  draft: workflowProfileSchema,
-  kind: z.literal("edit"),
-  selectedStepKey: z.string(),
-  source: z.object({ recordId: z.string(), title: z.string() }),
-  stepKeys: z.array(z.string()),
-  // Drafts stored before Steps remembered anything start with nothing remembered.
-  stepMemory: z.record(z.string(), stepMemorySchema).default({}),
-});
+const storedProfileDraftSchema = z
+  .object({
+    base: workflowProfileSchema,
+    baseStepKeys: z.array(z.string()).optional(),
+    draft: workflowProfileSchema,
+    kind: z.literal("edit"),
+    selectedStepKey: z.string(),
+    source: z.object({ recordId: z.string(), title: z.string() }),
+    stepKeys: z.array(z.string()),
+    stepKeysMinted: z.number().int().nonnegative().optional(),
+    // Drafts stored before Steps remembered anything start with nothing remembered.
+    stepMemory: z.record(z.string(), stepMemorySchema).default({}),
+  })
+  // Drafts stored before Steps could be reordered lined base Steps up by index, and issued no key
+  // past the ones they hold.
+  .transform(({ baseStepKeys, stepKeysMinted, ...stored }): ProfileDraft => {
+    const baseKeys = baseStepKeys ?? createStepKeys(stored.base.steps?.length ?? 0);
+
+    return {
+      ...stored,
+      baseStepKeys: baseKeys,
+      stepKeysMinted: stepKeysMinted ?? highestKeyNumber([...stored.stepKeys, ...baseKeys]),
+    };
+  })
+  .refine(
+    (stored) =>
+      areKeysFor(stored.stepKeys, stored.draft.steps) &&
+      areKeysFor(stored.baseStepKeys, stored.base.steps) &&
+      highestKeyNumber([...stored.stepKeys, ...stored.baseStepKeys]) <= stored.stepKeysMinted,
+  );
+
+/** One distinct key per Step. */
+function areKeysFor(keys: string[], steps: unknown[] | undefined) {
+  return keys.length === (steps?.length ?? 0) && new Set(keys).size === keys.length;
+}
+
+function highestKeyNumber(keys: string[]) {
+  return Math.max(0, ...keys.map((key) => Number(/^s(\d+)$/.exec(key)?.[1] ?? 0)));
+}
 
 type StoredProfileDraftState = Pick<ProfileDraftState, "current" | "isDroppedDraftNoticePending">;
 
@@ -38,7 +67,7 @@ interface ProfileDraftState {
   current: ProfileDraft | null;
   /** A stored draft this build couldn't read was dropped, and the operator hasn't been told yet. */
   isDroppedDraftNoticePending: boolean;
-  completeSave: (sourceId: string, savedFrom: WorkflowProfile, written: ProfileRecord) => void;
+  completeSave: (savedFrom: ProfileDraft, written: ProfileRecord) => void;
   discardChanges: () => void;
   dismissDroppedDraftNotice: () => void;
   editRecord: (record: ProfileRecord) => void;
@@ -90,21 +119,8 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
       return {
         current: null,
         isDroppedDraftNoticePending: false,
-        // The base and the source move to what the Bridge wrote, which is a new record after a
-        // Revision. The draft moves too, unless it was edited while the save was in flight, in
-        // which case those edits stay unsaved on top of the new base. A draft of another profile,
-        // opened while the save was in flight, is left alone.
-        completeSave: (sourceId, savedFrom, written) =>
-          update((current) =>
-            current.source.recordId === sourceId
-              ? {
-                  ...current,
-                  base: written.profile,
-                  draft: current.draft === savedFrom ? written.profile : current.draft,
-                  source: { recordId: written.id, title: getProfileTitle(written.profile) },
-                }
-              : current,
-          ),
+        completeSave: (savedFrom, written) =>
+          update((current) => rebaseAfterSave(current, savedFrom, written)),
         discardChanges: () => update(discardDraftChanges),
         dismissDroppedDraftNotice: () => set({ isDroppedDraftNoticePending: false }),
         editRecord: (record) => set(({ current }) => ({ current: openEditDraft(current, record) })),

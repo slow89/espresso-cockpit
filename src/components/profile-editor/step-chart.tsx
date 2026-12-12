@@ -7,6 +7,7 @@ import {
   readStepValue,
   type ProfileStep,
 } from "@/lib/profile-step";
+import { getStepLayout } from "@/lib/profile-step-structure";
 import { cn } from "@/lib/utils";
 
 import { FlagDot } from "./value-tile";
@@ -24,12 +25,14 @@ interface StepChartProps {
 /**
  * One equal-width column per Step, drawn from the draft so it moves as values change. The target
  * jumps on a fast transition and ramps on a smooth one, a cap is dashed, and temperature is a thin
- * line on a 75–105 °C scale. Columns keep a 44px minimum, so a long profile scrolls sideways.
+ * line on a 75–105 °C scale. Preinfusion columns are tinted, with a blue line where Pour starts, at
+ * the same place as the Step list's divider. Columns keep a 44px minimum, so a long profile
+ * scrolls sideways.
  */
 export function StepChart({ current, onSelectStep }: StepChartProps) {
   const steps = current.draft.steps ?? [];
   const selectedIndex = getSelectedStepIndex(current);
-  const boundary = current.draft.target_volume_count_start ?? 0;
+  const { position } = getStepLayout(current).divider;
 
   return (
     <div
@@ -39,19 +42,23 @@ export function StepChart({ current, onSelectStep }: StepChartProps) {
       {steps.map((step, index) => {
         const stepKey = current.stepKeys[index] ?? `${index}`;
         const isSelected = index === selectedIndex;
+        const isPreinfusion = index < position;
 
         return (
           <button
-            aria-label={`Select Step ${index + 1}: ${getStepName(step, index)}`}
+            aria-label={`Select Step ${index + 1}: ${getStepName(step, index)} · ${isPreinfusion ? "Preinfusion" : "Pour"}`}
             aria-pressed={isSelected}
             className={cn(
               "flex min-w-[44px] flex-1 flex-col text-left transition",
               isSelected
                 ? "bg-highlight/15 shadow-[inset_0_0_0_2px_rgba(208,169,84,0.9)]"
-                : index < boundary
+                : isPreinfusion
                   ? "bg-status-info-foreground/10"
                   : "bg-chart-surface",
-              index === boundary && boundary > 0 && "border-l-2 border-l-status-info-foreground",
+              index === position && "border-l-2 border-l-status-info-foreground",
+              index === steps.length - 1 &&
+                position === steps.length &&
+                "border-r-2 border-r-status-info-foreground",
             )}
             data-step-column={stepKey}
             key={stepKey}

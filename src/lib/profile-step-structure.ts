@@ -25,6 +25,9 @@ export type StepToolbar = {
   reasons: string[];
 };
 
+/** Where the Preinfusion | Pour divider sits: before the Step at `position`. */
+export type StepDivider = { canMoveDown: boolean; canMoveUp: boolean; position: number };
+
 type InsertedStep = Pick<StepDeletion, "index" | "key" | "memory" | "step">;
 
 const ALL_DISABLED: StepToolbar["disabled"] = {
@@ -171,7 +174,7 @@ export function moveDivider(current: ProfileDraft, by: -1 | 1): ProfileDraft {
  * and the Step count is below the last. A stored value past the last Step, or between two, draws
  * at the nearest place it can.
  */
-export function getStepLayout(current: ProfileDraft) {
+export function getStepLayout(current: ProfileDraft): { divider: StepDivider } {
   const count = current.draft.steps?.length ?? 0;
   const boundary = Math.ceil(readPreinfusionBoundary(current.draft));
   const position = Math.min(Math.max(boundary, 0), count);

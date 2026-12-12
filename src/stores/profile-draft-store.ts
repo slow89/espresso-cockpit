@@ -19,6 +19,15 @@ import {
 } from "@/lib/profile-draft";
 import type { BeverageType, ProfileFieldKey } from "@/lib/profile-settings";
 import { stepMemorySchema, type StepEdit } from "@/lib/profile-step-edits";
+import {
+  addStepAfter,
+  deleteStep,
+  duplicateStep,
+  moveDivider,
+  moveStep,
+  restoreDeletedStep,
+  type StepDeletion,
+} from "@/lib/profile-step-structure";
 import { workflowProfileSchema, type ProfileRecord } from "@/rest/types";
 
 const storedProfileDraftSchema = z
@@ -67,11 +76,19 @@ interface ProfileDraftState {
   current: ProfileDraft | null;
   /** A stored draft this build couldn't read was dropped, and the operator hasn't been told yet. */
   isDroppedDraftNoticePending: boolean;
+  addStepAfter: (stepKey: string) => void;
   completeSave: (savedFrom: ProfileDraft, written: ProfileRecord) => void;
+  /** Returns what Undo needs, or null when the Step couldn't be deleted. */
+  deleteStep: (stepKey: string) => StepDeletion | null;
   discardChanges: () => void;
   dismissDroppedDraftNotice: () => void;
+  duplicateStep: (stepKey: string) => void;
   editRecord: (record: ProfileRecord) => void;
   editStep: (stepKey: string, edit: StepEdit) => void;
+  moveDivider: (by: -1 | 1) => void;
+  moveStep: (stepKey: string, by: -1 | 1) => void;
+  /** Returns whether the Step came back. It doesn't once the Steps have changed since. */
+  restoreDeletedStep: (deletion: StepDeletion) => boolean;
   selectStep: (stepKey: string) => void;
   setBeverageType: (type: BeverageType) => void;
   setProfileValue: (field: ProfileFieldKey, value: number) => void;
@@ -112,19 +129,43 @@ function addStepKeys(stored: unknown) {
  */
 export const useProfileDraftStore = create<ProfileDraftState>()(
   persist(
-    (set) => {
+    (set, get) => {
       const update = (edit: (current: ProfileDraft) => ProfileDraft) =>
         set(({ current }) => ({ current: current && edit(current) }));
 
       return {
         current: null,
         isDroppedDraftNoticePending: false,
+        addStepAfter: (stepKey) => update((current) => addStepAfter(current, stepKey)),
         completeSave: (savedFrom, written) =>
           update((current) => rebaseAfterSave(current, savedFrom, written)),
+        deleteStep: (stepKey) => {
+          const current = get().current;
+          const deleted = current && deleteStep(current, stepKey);
+
+          if (deleted) {
+            set({ current: deleted.draft });
+          }
+
+          return deleted?.deletion ?? null;
+        },
         discardChanges: () => update(discardDraftChanges),
         dismissDroppedDraftNotice: () => set({ isDroppedDraftNoticePending: false }),
+        duplicateStep: (stepKey) => update((current) => duplicateStep(current, stepKey)),
         editRecord: (record) => set(({ current }) => ({ current: openEditDraft(current, record) })),
         editStep: (stepKey, edit) => update((current) => editStep(current, stepKey, edit)),
+        moveDivider: (by) => update((current) => moveDivider(current, by)),
+        moveStep: (stepKey, by) => update((current) => moveStep(current, stepKey, by)),
+        restoreDeletedStep: (deletion) => {
+          const current = get().current;
+          const restored = current && restoreDeletedStep(current, deletion);
+
+          if (restored) {
+            set({ current: restored });
+          }
+
+          return Boolean(restored);
+        },
         selectStep: (stepKey) => update((current) => selectStep(current, stepKey)),
         setBeverageType: (type) => update((current) => editBeverageType(current, type)),
         setProfileValue: (field, value) =>

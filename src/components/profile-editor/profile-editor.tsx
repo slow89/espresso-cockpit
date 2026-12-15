@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 
 import { DiscardConfirmDialog } from "@/components/profile-library/discard-confirm-dialog";
+import { GoBackAction } from "@/components/profile-library/go-back-action";
 import { useProfileRemoval } from "@/components/profile-library/use-profile-removal";
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
 import { forkDraft } from "@/lib/profile-creation";
@@ -101,6 +102,21 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       let action: EditorMessage["action"];
       if (collision.kind === "visible") {
         action = { label: "Open", onClick: () => openInLibrary(collision.record.id) };
+      } else if (collision.kind === "earlier-version" && source) {
+        return [
+          {
+            text: describeCollision(collision),
+            tone: "warning",
+            control: (
+              <GoBackAction
+                view={view}
+                current={source}
+                target={collision.record}
+                collisionDraft={current}
+              />
+            ),
+          },
+        ];
       } else if (library?.classOf(collision.record.id) === "removed" && !removal.isPending) {
         const holder = restoreBlocker(library, collision.record);
         if (holder) {

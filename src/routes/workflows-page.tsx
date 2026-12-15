@@ -56,7 +56,7 @@ function ProfileLibraryPanel({ view }: ProfileLibraryPanelProps) {
     return (
       <ProfileLibraryLayout>
         <LibraryHistoryList history={history} selectedId={entry.record.id} />
-        <LibraryHistoryDetail entry={entry} history={history} key={entry.record.id} />
+        <LibraryHistoryDetail view={view} entry={entry} history={history} key={entry.record.id} />
       </ProfileLibraryLayout>
     );
   }

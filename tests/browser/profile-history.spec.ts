@@ -172,7 +172,7 @@ test.describe("profile History", () => {
     expect(lineageRequests).toEqual([]);
   });
 
-  test("shows a Retired Bundled original, and no Bridge link", async ({
+  test("shows a Retired Bundled original and compares its locked text", async ({
     app,
     browserSignals,
     page,

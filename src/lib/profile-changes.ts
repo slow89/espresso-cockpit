@@ -1,4 +1,4 @@
-import { formatBeverageType } from "@/lib/profile-library";
+import { formatBeverageType } from "@/lib/workflow-utils";
 import type { WorkflowProfile } from "@/rest/types";
 
 type Step = Record<string, unknown>;

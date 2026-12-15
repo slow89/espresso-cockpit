@@ -544,35 +544,31 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     const shareCode = String(body?.shareCode ?? "")
       .trim()
       .toUpperCase();
-    const profileId = `profile:imported:${shareCode || "AB12"}`;
-    const profileTitle = `Imported ${shareCode || "AB12"}`;
-
-    runtime.state.profiles = [
-      {
-        createdAt: new Date().toISOString(),
-        id: profileId,
-        isDefault: false,
-        metadata: { comment: `Imported from Visualizer share code ${shareCode || "AB12"}` },
-        profile: {
-          author: "Visualizer",
-          beverage_type: "espresso",
-          notes: "Imported from Visualizer.",
-          steps: [
-            { flow: 0, pressure: 0, seconds: 0, temperature: 92 },
-            { flow: 3.2, pressure: 7.8, seconds: 10, temperature: 93 },
-          ],
-          title: profileTitle,
-          version: "2",
-        },
-        visibility: "visible",
-      },
-      ...runtime.state.profiles.filter((entry) => entry.id !== profileId),
-    ];
+    const profile = runtime.state.visualizerProfiles?.[shareCode] ?? {
+      author: "Visualizer",
+      beverage_type: "espresso",
+      notes: "Imported from Visualizer.",
+      steps: [
+        { flow: 0, pressure: 0, seconds: 0, temperature: 92 },
+        { flow: 3.2, name: `Pour ${shareCode}`, pressure: 7.8, seconds: 10, temperature: 93 },
+      ],
+      title: `Imported ${shareCode}`,
+      version: "2",
+    };
+    const result = createProfileRecord({
+      metadata: { comment: `Imported from Visualizer share code ${shareCode}` },
+      profile,
+    });
+    if (!("id" in result.body)) {
+      sendJson(response, result.status, result.body);
+      return;
+    }
 
     sendJson(response, 200, {
-      profileId,
-      profileTitle,
+      profileId: result.body.id,
+      profileTitle: profile.title,
       success: true,
+      workflowResult: result.body,
     });
     return;
   }

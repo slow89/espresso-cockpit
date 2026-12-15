@@ -204,6 +204,7 @@ export function useSaveProfileMutation() {
   const gatewayOrigin = useGatewayOrigin();
 
   return useMutation({
+    networkMode: "always",
     mutationFn: ({
       decision,
       library,

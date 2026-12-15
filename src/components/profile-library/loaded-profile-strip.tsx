@@ -1,8 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
 
-import { openEditDraft } from "@/lib/profile-draft";
-import { normalizeTitle } from "@/lib/profile-library";
+import { isLoadedDraft, openLoadedDraft, type ProfileDraft } from "@/lib/profile-draft";
+import { removedLoadedRecord } from "@/lib/profile-library";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { cn } from "@/lib/utils";
 import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
@@ -22,12 +22,9 @@ export function LoadedProfileStrip({
   link,
   loaded,
 }: Pick<ProfileLibraryView, "library" | "link" | "loaded">) {
-  const removed =
-    link.status === "not-saved" && loaded && normalizeTitle(loaded.title)
-      ? library.removed.find(
-          (record) => normalizeTitle(record.profile.title) === normalizeTitle(loaded.title),
-        )
-      : null;
+  const removed = removedLoadedRecord(library, link, loaded);
+  const waiting = useProfileDraftStore(selectWaitingDraft);
+  const resumeLoaded = waiting && isLoadedDraft(waiting, link, loaded, removed);
   const segment = useProfileLibraryUiStore((state) => state.segment);
   const setSegment = useProfileLibraryUiStore((state) => state.setSegment);
 
@@ -55,7 +52,7 @@ export function LoadedProfileStrip({
         ))}
       </div>
 
-      <WaitingDraftChip />
+      {waiting && !resumeLoaded ? <WaitingDraftChip waiting={waiting} /> : null}
 
       <div
         className="ml-auto flex min-w-0 items-center gap-2 pr-1"
@@ -74,10 +71,11 @@ export function LoadedProfileStrip({
           <LibraryBadge tone="warning">Differs from saved</LibraryBadge>
         ) : null}
         {link.status === "not-saved" ? <LibraryBadge tone="warning">Not saved</LibraryBadge> : null}
-        {removed && loaded ? (
+        {resumeLoaded ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
+        {loaded && link.status !== "unknown" ? (
           <LibraryEditAction
-            createDraft={(current) => openEditDraft(current, { ...removed, profile: loaded })}
-            label="Edit loaded"
+            createDraft={(current) => openLoadedDraft(current, link, loaded, removed)}
+            label={resumeLoaded ? "Resume" : "Edit loaded"}
           />
         ) : null}
       </div>
@@ -85,14 +83,11 @@ export function LoadedProfileStrip({
   );
 }
 
-/** Finds a waiting draft from either segment, including one with no row of its own. */
-function WaitingDraftChip() {
-  const waiting = useProfileDraftStore(selectWaitingDraft);
+interface WaitingDraftChipProps {
+  waiting: ProfileDraft;
+}
 
-  if (!waiting) {
-    return null;
-  }
-
+function WaitingDraftChip({ waiting }: WaitingDraftChipProps) {
   return (
     <Link
       className="flex h-10 min-w-0 max-w-[320px] items-center gap-1.5 rounded-full border border-highlight/50 bg-highlight/10 px-3 font-mono text-[0.74rem] font-semibold text-highlight transition active:bg-highlight/20"

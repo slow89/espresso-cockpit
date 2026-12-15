@@ -66,7 +66,9 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
           <>
             <LibraryUseAction link={link} loaded={loaded} record={record} />
             <LibraryEditAction
-              createDraft={(current) => openEditDraft(current, record)}
+              createDraft={(current) =>
+                openEditDraft(current, record, isLoaded ? loaded : record.profile)
+              }
               label={hasDraft ? "Resume" : "Edit"}
             />
             <LibraryEditAction

@@ -72,6 +72,7 @@ test.describe("Step fields", () => {
     await expect(tile(page, "Target pressure")).toContainText("Runs as 0 bar");
     await expect(messageStrip(page)).toHaveText("Save: Soak's target pressure runs as 0 bar");
     await expect(button(page, "Save")).toBeDisabled();
+    await expect(button(page, "Use for next shot")).toBeDisabled();
 
     await expect(tile(page, "Temperature")).toContainText("92.3°C");
     await expect(tile(page, "Temperature")).toContainText("machine 92.5");

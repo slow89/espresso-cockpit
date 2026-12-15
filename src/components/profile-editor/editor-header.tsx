@@ -6,9 +6,10 @@ import { Button } from "@/components/ui/button";
 import type { ProfileDraft } from "@/lib/profile-draft";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { WorkflowProfile } from "@/rest/types";
+import type { useDialIn } from "./use-dial-in";
 
 const headerButtonClassName =
-  "h-10 shrink-0 gap-1.5 rounded-[3px] px-3 font-mono text-[0.74rem] uppercase tracking-[0.1em]";
+  "h-10 shrink-0 gap-1 rounded-[3px] px-2 font-mono text-[0.71rem] uppercase tracking-[0.04em]";
 
 const draftLabels = { edit: "Editing", fork: "Copy", new: "New" };
 
@@ -23,25 +24,18 @@ export interface EditorBadges {
 interface EditorHeaderProps {
   badges: EditorBadges;
   draft: WorkflowProfile;
-  /** A Save is writing the changes, so they can't be discarded. */
-  isSaving: boolean;
-  isSaveDisabled: boolean;
+  actions: ReturnType<typeof useDialIn>["actions"];
   isTitleLocked: boolean;
-  onDiscard: () => void;
   onEditTitle: () => void;
-  onSave: () => void;
   onSaveAsNew?: () => void;
 }
 
 export function EditorHeader({
   badges,
   draft,
-  isSaving,
-  isSaveDisabled,
+  actions,
   isTitleLocked,
-  onDiscard,
   onEditTitle,
-  onSave,
   onSaveAsNew,
 }: EditorHeaderProps) {
   const navigate = useNavigate();
@@ -59,7 +53,7 @@ export function EditorHeader({
   }
 
   return (
-    <header className="flex min-h-[52px] shrink-0 items-center gap-1.5 border-b border-border/40 bg-panel-strong/30 px-2 py-1">
+    <header className="flex min-h-[52px] shrink-0 items-center gap-1.5 max-lg:flex-wrap border-b border-border/40 bg-panel-strong/30 px-2 py-1">
       <Button
         className={headerButtonClassName}
         onClick={returnToLibrary}
@@ -84,7 +78,7 @@ export function EditorHeader({
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-1">
         <button
           aria-label={`Edit title: ${getProfileTitle(draft)}`}
-          className="flex min-h-10 min-w-9 items-center gap-1.5 rounded-[4px] px-1.5 text-left transition enabled:active:bg-panel disabled:cursor-not-allowed"
+          className="flex min-h-10 min-w-9 max-w-full items-center gap-1.5 rounded-[4px] px-1.5 text-left transition enabled:active:bg-panel disabled:cursor-not-allowed"
           disabled={isTitleLocked}
           onClick={onEditTitle}
           type="button"
@@ -105,39 +99,79 @@ export function EditorHeader({
         {badges.isUnsaved ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
       </div>
 
-      {badges.isUnsaved ? (
-        <Button
-          className={headerButtonClassName}
-          disabled={isSaving}
-          onClick={onDiscard}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          Discard changes
-        </Button>
-      ) : null}
-      {badges.kind === "edit" ? (
-        <Button
-          className={headerButtonClassName}
-          disabled={isSaving || !onSaveAsNew}
-          onClick={onSaveAsNew}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          Save as new
-        </Button>
-      ) : null}
-      <Button
-        className="h-10 shrink-0 rounded-[3px] px-5 font-mono text-[0.74rem] uppercase tracking-[0.1em]"
-        disabled={isSaveDisabled}
-        onClick={onSave}
-        size="sm"
-        type="button"
+      <div
+        className="flex shrink-0 items-center gap-1.5 max-lg:w-full max-lg:justify-end"
+        role="group"
+        aria-label="Profile actions"
       >
-        Save
-      </Button>
+        {actions.onRevert ? (
+          <Button
+            className={headerButtonClassName}
+            disabled={actions.isRevertDisabled}
+            onClick={actions.onRevert}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Revert to saved
+          </Button>
+        ) : null}
+        {badges.isUnsaved ? (
+          <Button
+            className={headerButtonClassName}
+            disabled={actions.isSaving}
+            onClick={actions.onDiscard}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Discard changes
+          </Button>
+        ) : null}
+        {badges.kind === "edit" ? (
+          <Button
+            className={headerButtonClassName}
+            disabled={actions.isSaving || !onSaveAsNew}
+            onClick={onSaveAsNew}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Save as new
+          </Button>
+        ) : null}
+        <Button
+          className={headerButtonClassName}
+          disabled={actions.isTrialDisabled}
+          onClick={actions.onTrial}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Use for next shot
+        </Button>
+        {!badges.isLoaded ? (
+          <Button
+            className={headerButtonClassName}
+            disabled={actions.isSaveAndUseDisabled}
+            onClick={actions.onSaveAndUse}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            Save &amp; use
+          </Button>
+        ) : null}
+        <Button
+          className="h-10 shrink-0 rounded-[3px] px-5 font-mono text-[0.74rem] uppercase tracking-[0.1em]"
+          disabled={actions.isSaveDisabled}
+          onClick={actions.onSave}
+          size="sm"
+          type="button"
+        >
+          Save
+        </Button>
+      </div>
     </header>
   );
 }

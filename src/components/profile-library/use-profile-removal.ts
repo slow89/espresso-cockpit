@@ -12,6 +12,7 @@ import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 type Change = {
   action: "remove" | "restore";
   record: ProfileRecord;
+  removed?: ProfileRecord;
   isLoaded?: boolean;
   undo?: boolean;
   undoRename?: boolean;
@@ -22,10 +23,10 @@ export function useProfileRemoval(library: ProfileLibrary) {
   const origin = getGatewayOrigin();
 
   const mutation = useMutation({
-    mutationFn: async ({ action, record, undoRename }: Change) => {
+    mutationFn: async ({ action, record, removed, undoRename }: Change) => {
       const client = createBridgeClient(origin);
       if (action === "restore") {
-        return restoreProfile(client, record.id);
+        return restoreProfile(client, record, removed);
       }
 
       await client.removeProfile(record.id);
@@ -64,9 +65,14 @@ export function useProfileRemoval(library: ProfileLibrary) {
       if (!undo) {
         const verb = restoring ? "Restored" : record.isDefault ? "Hid" : "Deleted";
         const note = isLoaded ? " · still loaded for the next shot" : "";
+        const title = restored?.title ?? getProfileTitle(record.profile);
         const message = restored?.rename
           ? `Restored as ${restored.rename}`
-          : `${verb} ${getProfileTitle(record.profile)}${note}`;
+          : `${verb} ${title}${note}`;
+        if (restored?.switching) {
+          showProfileToast(message);
+          return;
+        }
         showProfileToast(message, () => {
           mutation.mutate({
             action: restoring ? "remove" : "restore",

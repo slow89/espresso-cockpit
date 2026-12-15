@@ -42,6 +42,7 @@ export type HistoryOrigin = {
 export type ProfileHistory = {
   /** The opened record when it's visible, else the newest visible entry. */
   current: ProfileRecord | null;
+  removed: ProfileRecord | null;
   /** Newest first by `createdAt`, since a title edit keeps the id and moves only `updatedAt`. */
   entries: HistoryEntry[];
   origin: HistoryOrigin;
@@ -79,13 +80,15 @@ export function buildProfileHistory(
   const records = collectRevisions(library, root).sort(compareNewestFirst);
   const memberIds = new Set(records.map((record) => record.id));
   const isVisible = (record: ProfileRecord) => library.classOf(record.id) === "visible";
+  const removed = library.classOf(opened.id) === "removed" ? opened : null;
   const current = isVisible(opened) ? opened : (records.find(isVisible) ?? null);
 
   return {
     current,
+    removed,
     entries: records.map((record) => buildEntry(library, record, memberIds)),
     origin: describeOrigin(library, root),
-    title: getProfileTitle((current ?? records[0]).profile),
+    title: getProfileTitle((removed ?? current ?? records[0]).profile),
   };
 }
 
@@ -166,7 +169,7 @@ function describeOrigin(library: ProfileLibrary, root: ProfileRecord): HistoryOr
  * so those changes are listed too.
  */
 export function describeGoingBack(history: ProfileHistory, entry: HistoryEntry): string[] | null {
-  const { current } = history;
+  const current = history.removed ?? history.current;
   const target = entry.record;
 
   if (!current || current.id === target.id) {

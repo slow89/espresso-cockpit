@@ -17,13 +17,18 @@ import {
   getTextFieldLock,
   getWaitingDraft,
   hasUnsavedChanges,
+  isLoadedDraft,
   openEditDraft,
+  openLoadedDraft,
+  rebaseAfterTrial,
+  trialProfile,
   rebaseAfterSave,
   selectStep,
   type ProfileDraft,
   type ProfileTextField,
 } from "./profile-draft";
-import { buildProfileLibrary, REVISION_MARKER_KEY } from "./profile-library";
+import { getSaveDecision } from "./profile-save";
+import { buildProfileLibrary, linkActiveProfile, REVISION_MARKER_KEY } from "./profile-library";
 import { addStepAfter } from "./profile-step-structure";
 
 const steps = [
@@ -66,6 +71,58 @@ function draftOf(source: ProfileRecord = house) {
 function edit(current: ProfileDraft, edits: Array<[ProfileTextField, string]>) {
   return edits.reduce((next, [field, value]) => editTextField(next, field, value), current);
 }
+
+describe("the draft of the loaded profile", () => {
+  const library = buildProfileLibrary([house], []);
+  const hot = profile({ steps: [{ ...steps[0], temperature: 94 }, steps[1]] });
+  const link = linkActiveProfile(library, hot);
+
+  it("uses the linked id, even when a title changes or a Fork shares its parent", () => {
+    const current = openLoadedDraft(null, link, hot);
+    expect(current.base).toEqual(hot);
+    expect(getWaitingDraft(current)).toBeNull();
+    expect(getSaveDecision(library, current).kind).toBe("create-revision");
+    const renamed = editTextField(current, "title", "Morning");
+    expect(isLoadedDraft(renamed, link, hot)).toBe(true);
+    expect(openEditDraft(renamed, house, hot)).toBe(renamed);
+    expect(isLoadedDraft(forkDraft(renamed, library), link, hot)).toBe(false);
+    expect(isLoadedDraft(draftOf(record("other", { profile: hot })), link, hot)).toBe(false);
+    expect(trialProfile(renamed, house)).toEqual(hot);
+  });
+
+  it("picks up fresh drift on a clean draft without losing dirty edits", () => {
+    const clean = draftOf();
+    expect(openLoadedDraft(clean, link, hot).draft).toEqual(hot);
+    const dirty = editTextField(clean, "author", "Sam");
+    expect(openLoadedDraft(dirty, link, hot)).toBe(dirty);
+  });
+
+  it("moves the discard point without losing a rename or edits made during a trial", () => {
+    const current = openLoadedDraft(null, link, hot);
+    const tried = editTextField(current, "title", "Morning");
+    const later = editTextField(tried, "notes", "Sweeter");
+    const next = rebaseAfterTrial(later, tried, trialProfile(tried, house));
+    expect(next.draft).toMatchObject({ title: "Morning", notes: "Sweeter", target_weight: 36 });
+    expect(discardDraftChanges(next).draft).toEqual(hot);
+    expect(rebaseAfterTrial(draftOf(record("other")), tried, hot).draft.title).toBe("other");
+  });
+
+  it("links a New or Fork only after trying it, and still saves against its original source", () => {
+    for (const current of [
+      openNewDraft(library),
+      forkDraft(openLoadedDraft(null, link, hot), library),
+    ]) {
+      const trial = trialProfile(current, undefined);
+      const unmatched = linkActiveProfile(library, trial);
+      expect(isLoadedDraft(current, unmatched, trial)).toBe(false);
+      const written = rebaseAfterTrial(current, current, trial);
+      expect(isLoadedDraft(written, unmatched, trial)).toBe(true);
+      expect(getSaveDecision(library, written).kind).toBe(
+        current.kind === "new" ? "create-profile" : "create-fork",
+      );
+    }
+  });
+});
 
 describe("opening a draft", () => {
   it("seeds both the base and the draft from the complete stored profile", () => {

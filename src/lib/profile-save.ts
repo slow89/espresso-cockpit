@@ -1,9 +1,4 @@
-import {
-  describeTitleProblem,
-  findTitleProblem,
-  hasUnsavedChanges,
-  type ProfileDraft,
-} from "@/lib/profile-draft";
+import { describeTitleProblem, findTitleProblem, type ProfileDraft } from "@/lib/profile-draft";
 import { findBlockingProblem } from "@/lib/profile-flags";
 import { formatHistoryTime } from "@/lib/profile-history";
 import {
@@ -11,6 +6,7 @@ import {
   findRevisionRoot,
   REVISION_MARKER_KEY,
   runsTheSame,
+  sameProfile,
   type ProfileLibrary,
 } from "@/lib/profile-library";
 import { getProfileTitle } from "@/lib/workflow-utils";
@@ -55,7 +51,12 @@ export function getSaveDecision(
     return { kind: "blocked", reason: `Save: ${blockingProblem}` };
   }
 
-  if (current.kind === "edit" && !hasUnsavedChanges(current)) {
+  const saved = library?.recordById(current.source?.recordId)?.profile ?? current.base;
+  if (
+    current.kind === "edit" &&
+    library?.classOf(current.source.recordId) !== "removed" &&
+    sameProfile(saved, current.draft)
+  ) {
     return { kind: "blocked", reason: "Save: nothing has changed" };
   }
 
@@ -75,7 +76,7 @@ export function getSaveDecision(
     return { kind: "create-profile", request: { metadata: {}, parentId: null, profile } };
   }
 
-  if (current.kind === "fork" && runsTheSame(current.base, current.draft)) {
+  if (current.kind === "fork" && runsTheSame(saved, current.draft)) {
     return { kind: "blocked", reason: "A copy must change how the profile runs" };
   }
 
@@ -88,7 +89,7 @@ export function getSaveDecision(
 
   // A PUT that changes what the machine runs moves the record to a new id and orphans its
   // children, so these always make a new record and hide the source.
-  if (!runsTheSame(current.base, current.draft)) {
+  if (!runsTheSame(saved, current.draft)) {
     return {
       kind: "create-revision",
       request: {

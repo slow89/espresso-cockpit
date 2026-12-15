@@ -30,6 +30,7 @@ import {
 import { workflowProfileSchema, type ProfileRecord } from "@/rest/types";
 
 const draftFields = z.object({
+  workflowOnly: z.boolean().optional(),
   base: workflowProfileSchema,
   baseStepKeys: z.array(z.string()).optional(),
   draft: workflowProfileSchema,

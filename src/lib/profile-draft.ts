@@ -1,7 +1,8 @@
 import {
-  canonicalize,
   normalizeTitle,
   runsTheSame,
+  sameProfile,
+  type ActiveProfileLink,
   type ProfileLibrary,
 } from "@/lib/profile-library";
 import {
@@ -28,7 +29,8 @@ type DraftOrigin =
   | { kind: "edit" | "fork"; source: { recordId: string; title: string } };
 
 export type ProfileDraft = DraftOrigin & {
-  /** What the draft was seeded from, or what Save last wrote. */
+  /** A Workflow-only copy has no visible record id to link it to. */
+  workflowOnly?: boolean;
   base: WorkflowProfile;
   /** The complete profile as the Bridge returned it, with the operator's edits. */
   draft: WorkflowProfile;
@@ -46,13 +48,64 @@ export type ProfileDraft = DraftOrigin & {
 
 export type TitleProblem = { kind: "empty" } | { kind: "taken"; by: ProfileRecord };
 
-/** Seeds a draft from a library record, or resumes the waiting one if it's of the same record. */
-export function openEditDraft(current: ProfileDraft | null, record: ProfileRecord): ProfileDraft {
-  if (current?.kind === "edit" && current.source.recordId === record.id) {
+export function isLoadedDraft(
+  current: ProfileDraft,
+  link: ActiveProfileLink,
+  loaded: WorkflowProfile | undefined,
+  removed?: ProfileRecord,
+) {
+  if (link.record) {
+    return current.kind === "edit" && current.source.recordId === link.record.id;
+  }
+
+  if (current.kind === "edit") {
+    return current.source.recordId === removed?.id;
+  }
+
+  return (
+    link.status === "not-saved" &&
+    current.workflowOnly === true &&
+    normalizeTitle(current.base.title) === normalizeTitle(loaded?.title)
+  );
+}
+
+export function openLoadedDraft(
+  current: ProfileDraft | null,
+  link: ActiveProfileLink,
+  loaded: WorkflowProfile,
+  removed?: ProfileRecord,
+): ProfileDraft {
+  if (link.record) {
+    return openEditDraft(current, link.record, loaded);
+  }
+
+  if (
+    current &&
+    isLoadedDraft(current, link, loaded, removed) &&
+    (hasUnsavedChanges(current) || sameProfile(current.base, loaded))
+  ) {
     return current;
   }
 
-  return seedDraft(record.profile, {
+  return removed
+    ? openEditDraft(current, removed, loaded)
+    : { ...seedDraft(loaded, { kind: "new", source: null }), workflowOnly: true };
+}
+
+export function openEditDraft(
+  current: ProfileDraft | null,
+  record: ProfileRecord,
+  base = record.profile,
+): ProfileDraft {
+  if (
+    current?.kind === "edit" &&
+    current.source.recordId === record.id &&
+    (hasUnsavedChanges(current) || sameProfile(current.base, base))
+  ) {
+    return current;
+  }
+
+  return seedDraft(base, {
     kind: "edit",
     source: { recordId: record.id, title: getProfileTitle(record.profile) },
   });
@@ -192,7 +245,7 @@ export function editBeverageType(current: ProfileDraft, type: BeverageType): Pro
 
 /** Unsaved means the draft differs from its base. Key order and explicit nulls aren't changes. */
 export function hasUnsavedChanges(current: ProfileDraft) {
-  return JSON.stringify(canonicalize(current.base)) !== JSON.stringify(canonicalize(current.draft));
+  return !sameProfile(current.base, current.draft);
 }
 
 /**
@@ -238,11 +291,40 @@ export function rebaseAfterSave(
 
   return {
     ...current,
+    workflowOnly: false,
     base: written.profile,
     baseStepKeys: savedFrom.stepKeys,
     draft: current.draft === savedFrom.draft ? written.profile : current.draft,
     kind: "edit",
     source: { recordId: written.id, title: getProfileTitle(written.profile) },
+  };
+}
+
+export function trialProfile(current: ProfileDraft, source: ProfileRecord | undefined) {
+  return current.kind === "edit" && source
+    ? { ...current.draft, title: source.profile.title }
+    : current.draft;
+}
+
+export function rebaseAfterTrial(
+  current: ProfileDraft,
+  tried: ProfileDraft,
+  written: WorkflowProfile,
+): ProfileDraft {
+  if (current.base !== tried.base || current.source !== tried.source) {
+    return current;
+  }
+
+  return {
+    ...current,
+    base: written,
+    baseStepKeys: tried.stepKeys,
+    workflowOnly: tried.kind !== "edit",
+    // A rename only lands on Save. Keep it and any edits made during the write.
+    draft:
+      current.draft === tried.draft && tried.draft.title === written.title
+        ? written
+        : current.draft,
   };
 }
 
@@ -313,7 +395,7 @@ export function getTextFieldLock(library: ProfileLibrary | null, current: Profil
   if (
     source?.isDefault &&
     library.classOf(source.id) !== "removed" &&
-    runsTheSame(current.base, current.draft)
+    runsTheSame(source.profile, current.draft)
   ) {
     return "A Bundled Profile's title, author, and notes unlock once something it runs has changed";
   }

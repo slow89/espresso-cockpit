@@ -293,6 +293,7 @@ test("keeps a removed loaded profile's draft linked and guarded", async ({ app, 
 
 test("a notes-only trial is protected and Revert waits for the saved copy", async ({
   app,
+  hasTouch,
   page,
 }) => {
   await app.gotoScenario({ route: "/workflows", scenarioId: "workflows-library" });
@@ -317,11 +318,19 @@ test("a notes-only trial is protected and Revert waits for the saved copy", asyn
     if (route.request().method() === "PUT") await wait;
     await route.continue();
   });
-  await button(page, "Revert to saved").click();
-  await expect(button(page, "Edit title: House")).toHaveCount(0);
+  const title = await button(page, "Edit title: House").boundingBox();
+  if (!title) throw new Error("Missing title button");
+  const revert = button(page, "Revert to saved");
+  await revert.click();
+  await expect(revert).toBeDisabled();
+  const x = title.x + title.width / 2;
+  const y = title.y + title.height / 2;
+  if (hasTouch) await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   expect((await app.readWorkflow()).profile?.notes).toBe("Trial notes");
   release();
-  await expect(button(page, "Edit title: House")).toBeVisible();
+  await expect(revert).toBeEnabled();
   expect(await app.readWorkflow()).toEqual(saved);
   await hotter(page);
   await button(page, "Discard changes").click();

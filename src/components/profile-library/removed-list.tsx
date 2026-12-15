@@ -1,7 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 
 import type { ProfileRecord } from "@/rest/types";
-import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
+import { selectWaitingRecordId, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { LibraryListRow } from "./library-list";
@@ -13,7 +13,7 @@ interface RemovedListProps {
 
 export function RemovedList({ records, selectedId }: RemovedListProps) {
   const selectRemoved = useProfileLibraryUiStore((state) => state.selectRemoved);
-  const draftRecordId = useProfileDraftStore((state) => selectWaitingDraft(state)?.source.recordId);
+  const draftRecordId = useProfileDraftStore(selectWaitingRecordId);
 
   return (
     <section

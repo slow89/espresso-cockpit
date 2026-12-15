@@ -11,7 +11,6 @@ import {
   editStepName,
   editTextField,
   getWaitingDraft,
-  openEditDraft,
   rebaseAfterSave,
   selectStep,
   type ProfileDraft,
@@ -30,19 +29,25 @@ import {
 } from "@/lib/profile-step-structure";
 import { workflowProfileSchema, type ProfileRecord } from "@/rest/types";
 
+const draftFields = z.object({
+  base: workflowProfileSchema,
+  baseStepKeys: z.array(z.string()).optional(),
+  draft: workflowProfileSchema,
+  selectedStepKey: z.string(),
+  stepKeys: z.array(z.string()),
+  stepKeysMinted: z.number().int().nonnegative().optional(),
+  // Drafts stored before Steps remembered anything start with nothing remembered.
+  stepMemory: z.record(z.string(), stepMemorySchema).default({}),
+});
+
 const storedProfileDraftSchema = z
-  .object({
-    base: workflowProfileSchema,
-    baseStepKeys: z.array(z.string()).optional(),
-    draft: workflowProfileSchema,
-    kind: z.literal("edit"),
-    selectedStepKey: z.string(),
-    source: z.object({ recordId: z.string(), title: z.string() }),
-    stepKeys: z.array(z.string()),
-    stepKeysMinted: z.number().int().nonnegative().optional(),
-    // Drafts stored before Steps remembered anything start with nothing remembered.
-    stepMemory: z.record(z.string(), stepMemorySchema).default({}),
-  })
+  .discriminatedUnion("kind", [
+    draftFields.extend({ kind: z.literal("new"), source: z.null() }),
+    draftFields.extend({
+      kind: z.enum(["edit", "fork"]),
+      source: z.object({ recordId: z.string(), title: z.string() }),
+    }),
+  ])
   // Drafts stored before Steps could be reordered lined base Steps up by index, and issued no key
   // past the ones they hold.
   .transform(({ baseStepKeys, stepKeysMinted, ...stored }): ProfileDraft => {
@@ -83,10 +88,10 @@ interface ProfileDraftState {
   discardChanges: () => void;
   dismissDroppedDraftNotice: () => void;
   duplicateStep: (stepKey: string) => void;
-  editRecord: (record: ProfileRecord) => void;
   editStep: (stepKey: string, edit: StepEdit) => void;
   moveDivider: (by: -1 | 1) => void;
   moveStep: (stepKey: string, by: -1 | 1) => void;
+  openDraft: (next: ProfileDraft) => void;
   /** Returns whether the Step came back. It doesn't once the Steps have changed since. */
   restoreDeletedStep: (deletion: StepDeletion) => boolean;
   selectStep: (stepKey: string) => void;
@@ -152,10 +157,10 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
         discardChanges: () => update(discardDraftChanges),
         dismissDroppedDraftNotice: () => set({ isDroppedDraftNoticePending: false }),
         duplicateStep: (stepKey) => update((current) => duplicateStep(current, stepKey)),
-        editRecord: (record) => set(({ current }) => ({ current: openEditDraft(current, record) })),
         editStep: (stepKey, edit) => update((current) => editStep(current, stepKey, edit)),
         moveDivider: (by) => update((current) => moveDivider(current, by)),
         moveStep: (stepKey, by) => update((current) => moveStep(current, stepKey, by)),
+        openDraft: (next) => set({ current: next }),
         restoreDeletedStep: (deletion) => {
           const current = get().current;
           const restored = current && restoreDeletedStep(current, deletion);
@@ -205,4 +210,10 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
 /** The draft while it has unsaved changes, for components that only flag a waiting draft. */
 export function selectWaitingDraft(state: ProfileDraftState) {
   return getWaitingDraft(state.current);
+}
+
+export function selectWaitingRecordId(state: ProfileDraftState) {
+  const waiting = selectWaitingDraft(state);
+
+  return waiting?.kind === "edit" ? waiting.source.recordId : null;
 }

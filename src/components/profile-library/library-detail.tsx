@@ -2,10 +2,12 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { WorkflowFrameChart } from "@/components/workflows/workflow-frame-chart";
+import { forkDraft } from "@/lib/profile-creation";
+import { openEditDraft } from "@/lib/profile-draft";
 import { describeRecord, isLinkedRecord } from "@/lib/profile-library";
 import { buildFramePreviewData } from "@/lib/workflow-frame-preview";
 import type { ProfileRecord } from "@/rest/types";
-import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
+import { selectWaitingRecordId, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { actionButtonClassName } from "./action-button";
@@ -23,9 +25,7 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
   // Temporary interaction state: the Step the chart highlights. The parent keys this by record.
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const openHistory = useProfileLibraryUiStore((state) => state.openHistory);
-  const hasDraft = useProfileDraftStore(
-    (state) => selectWaitingDraft(state)?.source.recordId === record.id,
-  );
+  const hasDraft = useProfileDraftStore(selectWaitingRecordId) === record.id;
   const description = describeRecord(library, record);
   const isRemoved = library.classOf(record.id) === "removed";
   const isLoaded = isLinkedRecord(link, record);
@@ -61,11 +61,18 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
         />
       </div>
 
-      <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
+      <div className="flex min-h-[3.25rem] shrink-0 flex-wrap items-center gap-1.5 border-t lg:gap-3 border-border/40 px-2 py-1.5">
         {!isRemoved ? (
           <>
             <LibraryUseAction link={link} loaded={loaded} record={record} />
-            <LibraryEditAction record={record} />
+            <LibraryEditAction
+              createDraft={(current) => openEditDraft(current, record)}
+              label={hasDraft ? "Resume" : "Edit"}
+            />
+            <LibraryEditAction
+              createDraft={() => forkDraft(openEditDraft(null, record), library)}
+              label="Duplicate"
+            />
             <Button
               className={actionButtonClassName}
               onClick={() => openHistory(record.id)}

@@ -3,13 +3,17 @@ import { ArrowLeft, Coffee, Pencil } from "lucide-react";
 
 import { LibraryBadge } from "@/components/profile-library/library-badge";
 import { Button } from "@/components/ui/button";
+import type { ProfileDraft } from "@/lib/profile-draft";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { WorkflowProfile } from "@/rest/types";
 
 const headerButtonClassName =
   "h-10 shrink-0 gap-1.5 rounded-[3px] px-3 font-mono text-[0.74rem] uppercase tracking-[0.1em]";
 
+const draftLabels = { edit: "Editing", fork: "Copy", new: "New" };
+
 export interface EditorBadges {
+  kind: ProfileDraft["kind"];
   differsFromSaved: boolean;
   isBundled: boolean;
   isLoaded: boolean;
@@ -26,6 +30,7 @@ interface EditorHeaderProps {
   onDiscard: () => void;
   onEditTitle: () => void;
   onSave: () => void;
+  onSaveAsNew?: () => void;
 }
 
 export function EditorHeader({
@@ -37,6 +42,7 @@ export function EditorHeader({
   onDiscard,
   onEditTitle,
   onSave,
+  onSaveAsNew,
 }: EditorHeaderProps) {
   const navigate = useNavigate();
   const router = useRouter();
@@ -53,7 +59,7 @@ export function EditorHeader({
   }
 
   return (
-    <header className="flex h-[52px] shrink-0 items-center gap-1.5 border-b border-border/40 bg-panel-strong/30 px-2">
+    <header className="flex min-h-[52px] shrink-0 items-center gap-1.5 border-b border-border/40 bg-panel-strong/30 px-2 py-1">
       <Button
         className={headerButtonClassName}
         onClick={returnToLibrary}
@@ -75,7 +81,7 @@ export function EditorHeader({
         Brew
       </Button>
 
-      <div className="flex min-w-0 flex-1 items-center gap-1.5 pl-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-1">
         <button
           aria-label={`Edit title: ${getProfileTitle(draft)}`}
           className="flex min-h-10 min-w-9 items-center gap-1.5 rounded-[4px] px-1.5 text-left transition enabled:active:bg-panel disabled:cursor-not-allowed"
@@ -90,7 +96,7 @@ export function EditorHeader({
             <Pencil aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
           )}
         </button>
-        <LibraryBadge tone="muted">Editing</LibraryBadge>
+        <LibraryBadge tone="muted">{draftLabels[badges.kind]}</LibraryBadge>
         {badges.isLoaded ? <LibraryBadge tone="success">Loaded</LibraryBadge> : null}
         {badges.differsFromSaved ? (
           <LibraryBadge tone="warning">Differs from saved</LibraryBadge>
@@ -109,6 +115,18 @@ export function EditorHeader({
           variant="outline"
         >
           Discard changes
+        </Button>
+      ) : null}
+      {badges.kind === "edit" ? (
+        <Button
+          className={headerButtonClassName}
+          disabled={isSaving || !onSaveAsNew}
+          onClick={onSaveAsNew}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          Save as new
         </Button>
       ) : null}
       <Button

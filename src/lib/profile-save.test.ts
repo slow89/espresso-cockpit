@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
+import { forkDraft, openNewDraft } from "./profile-creation";
 import {
   editStepName,
   editStep,
@@ -186,6 +187,70 @@ describe("what Save does", () => {
   });
 });
 
+describe("New and Fork drafts", () => {
+  const bundled = record("bundled", {
+    isDefault: true,
+    metadata: { "another.app": true },
+    profile: profile({ title: "Londonium" }),
+  });
+  const library = buildProfileLibrary([house, bundled], []);
+
+  it("can save a fresh New profile without a parent or revision marker", () => {
+    const fresh = openNewDraft(library);
+
+    expect(getSaveDecision(library, fresh)).toEqual({
+      kind: "create-profile",
+      request: { metadata: {}, parentId: null, profile: fresh.draft },
+    });
+  });
+
+  it("blocks an exact copy, text-only changes, and an undone Step change", () => {
+    const copy = forkDraft(draftOf(bundled), library);
+    const renamed = edit(copy, [
+      ["title", "My Londonium"],
+      ["author", "Sam"],
+      ["notes", "Try this."],
+    ]);
+    const undone = editStep(cooler(renamed), "s2", {
+      field: "temperature",
+      kind: "value",
+      value: 93,
+    });
+
+    for (const current of [copy, renamed, undone]) {
+      expect(getSaveDecision(library, current)).toEqual({
+        kind: "blocked",
+        reason: "A copy must change how the profile runs",
+      });
+    }
+  });
+
+  it("saves edits made before Save as new as a Fork of the Bundled Profile", () => {
+    const copy = forkDraft(cooler(draftOf(bundled)), library);
+
+    expect(getSaveDecision(library, copy)).toEqual({
+      kind: "create-fork",
+      request: {
+        metadata: {},
+        parentId: "bundled",
+        profile: profile({
+          steps: [steps[0], { ...steps[1], temperature: 92 }],
+          title: "Londonium copy",
+        }),
+      },
+    });
+  });
+
+  it("blocks a visible title, including a Fork's own source title", () => {
+    for (const current of [openNewDraft(library), cooler(forkDraft(draftOf(), library))]) {
+      expect(getSaveDecision(library, editTextField(current, "title", " HOUSE "))).toEqual({
+        kind: "blocked",
+        reason: "Save: another profile is titled House",
+      });
+    }
+  });
+});
+
 describe("a Profile Revision", () => {
   const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
   const library = buildProfileLibrary([house, turbo], []);
@@ -299,6 +364,17 @@ describe("reading a POST's response", () => {
 
   it("finds a new record when it carries what was sent", () => {
     expect(readCreateResponse(library, request, created)).toBeNull();
+  });
+
+  it("accepts an omitted parent for New and treats any past lineage as unrelated", () => {
+    const fresh = { metadata: {}, parentId: null, profile: profile({ title: "New profile" }) };
+    const written = record("new", { profile: fresh.profile });
+
+    expect(readCreateResponse(library, fresh, written)).toBeNull();
+    expect(readCreateResponse(library, fresh, houseV1)).toEqual({
+      kind: "removed",
+      record: houseV1,
+    });
   });
 
   it.each([

@@ -33,7 +33,7 @@ export async function saveProfile(
     return { bothVisible: false, hiddenId: null, kind: "saved", record };
   }
 
-  const { request } = decision;
+  const { kind, request } = decision;
   const record = await client.createProfile(request);
   const collision = readCreateResponse(library, request, record);
 
@@ -41,7 +41,7 @@ export async function saveProfile(
     return { collision, kind: "collision" };
   }
 
-  if (decision.kind === "create-fork") {
+  if (kind !== "create-revision") {
     return { bothVisible: false, hiddenId: null, kind: "saved", record };
   }
 

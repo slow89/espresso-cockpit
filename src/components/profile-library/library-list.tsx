@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { WorkflowEmptyState } from "@/components/workflows/workflow-empty-state";
+import { openNewDraft } from "@/lib/profile-creation";
 import {
   isLinkedRecord,
   libraryChips,
@@ -11,11 +12,12 @@ import {
 } from "@/lib/profile-library";
 import { cn } from "@/lib/utils";
 import { getProfileTitle } from "@/lib/workflow-utils";
-import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
+import { selectWaitingRecordId, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { ImportProfileDialog } from "./import-profile-dialog";
 import { LibraryBadge } from "./library-badge";
+import { LibraryEditAction } from "./library-edit-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
 /**
@@ -38,7 +40,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
   const selectRemoved = useProfileLibraryUiStore((state) => state.selectRemoved);
   const chip = useProfileLibraryUiStore((state) => state.chip);
   const setChip = useProfileLibraryUiStore((state) => state.setChip);
-  const draftRecordId = useProfileDraftStore((state) => selectWaitingDraft(state)?.source.recordId);
+  const draftRecordId = useProfileDraftStore(selectWaitingRecordId);
   // Temporary interaction state: the dialog opens from here and doesn't outlive the tab.
   const [isImportOpen, setIsImportOpen] = useState(false);
   const rows = listLibraryRows(library, chip);
@@ -46,9 +48,14 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
 
   return (
     <section className="flex min-h-0 flex-col border-b border-border/40 bg-panel/60 md:border-b-0 md:border-r">
-      <div className="flex shrink-0 items-center justify-end border-b border-border/30 px-2 py-1">
+      <div className="flex shrink-0 items-center justify-end gap-2 border-b border-border/30 px-2 py-1">
+        <LibraryEditAction
+          createDraft={() => openNewDraft(library)}
+          disabled={isPending}
+          label="+ New"
+        />
         <Button
-          className="h-9 rounded-[3px] px-3 font-mono text-[0.72rem] uppercase tracking-[0.1em]"
+          className="h-10 rounded-[3px] px-3 font-mono text-[0.72rem] uppercase tracking-[0.1em]"
           onClick={() => setIsImportOpen(true)}
           size="sm"
           type="button"

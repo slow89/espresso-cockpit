@@ -23,10 +23,11 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 /** The profile fields the editor's text sheet changes. */
 export type ProfileTextField = "author" | "notes" | "title";
 
-/** The one Profile Draft, as the tablet stores it. Later tickets add New and Fork drafts. */
-export type ProfileDraft = {
-  kind: "edit";
-  source: { recordId: string; title: string };
+type DraftOrigin =
+  | { kind: "new"; source: null }
+  | { kind: "edit" | "fork"; source: { recordId: string; title: string } };
+
+export type ProfileDraft = DraftOrigin & {
   /** What the draft was seeded from, or what Save last wrote. */
   base: WorkflowProfile;
   /** The complete profile as the Bridge returned it, with the operator's edits. */
@@ -47,19 +48,25 @@ export type TitleProblem = { kind: "empty" } | { kind: "taken"; by: ProfileRecor
 
 /** Seeds a draft from a library record, or resumes the waiting one if it's of the same record. */
 export function openEditDraft(current: ProfileDraft | null, record: ProfileRecord): ProfileDraft {
-  if (current?.source.recordId === record.id) {
+  if (current?.kind === "edit" && current.source.recordId === record.id) {
     return current;
   }
 
-  const stepKeys = createStepKeys(record.profile.steps?.length ?? 0);
+  return seedDraft(record.profile, {
+    kind: "edit",
+    source: { recordId: record.id, title: getProfileTitle(record.profile) },
+  });
+}
+
+export function seedDraft(base: WorkflowProfile, origin: DraftOrigin): ProfileDraft {
+  const stepKeys = createStepKeys(base.steps?.length ?? 0);
 
   return {
-    base: record.profile,
+    ...origin,
+    base,
     baseStepKeys: stepKeys,
-    draft: record.profile,
-    kind: "edit",
+    draft: base,
     selectedStepKey: stepKeys[0] ?? "",
-    source: { recordId: record.id, title: getProfileTitle(record.profile) },
     stepKeys,
     stepKeysMinted: stepKeys.length,
     stepMemory: {},
@@ -225,7 +232,7 @@ export function rebaseAfterSave(
   savedFrom: ProfileDraft,
   written: ProfileRecord,
 ): ProfileDraft {
-  if (current.source.recordId !== savedFrom.source.recordId) {
+  if (current.base !== savedFrom.base || current.source !== savedFrom.source) {
     return current;
   }
 
@@ -234,22 +241,17 @@ export function rebaseAfterSave(
     base: written.profile,
     baseStepKeys: savedFrom.stepKeys,
     draft: current.draft === savedFrom.draft ? written.profile : current.draft,
+    kind: "edit",
     source: { recordId: written.id, title: getProfileTitle(written.profile) },
   };
 }
 
-/**
- * What to ask before opening `record` in the editor, or null when it can open straight away. Only a
- * waiting draft of another profile is guarded, since opening the same one resumes its draft.
- */
-export function getReplaceDraftQuestion(current: ProfileDraft | null, record: ProfileRecord) {
-  const waiting = getWaitingDraft(current);
-
-  if (!waiting || waiting.source.recordId === record.id) {
+export function getReplaceDraftQuestion(current: ProfileDraft | null, next: ProfileDraft) {
+  if (!current || current === next || !hasUnsavedChanges(current)) {
     return null;
   }
 
-  return `${getProfileTitle(waiting.draft)} has unsaved changes. Opening ${getProfileTitle(record.profile)} discards them.`;
+  return `${getProfileTitle(current.draft)} has unsaved changes. Opening ${getProfileTitle(next.draft)} discards them.`;
 }
 
 /**
@@ -270,7 +272,8 @@ export function findTitleProblem(
 
   if (
     !library ||
-    (library.classOf(current.source.recordId) !== "removed" &&
+    (current.kind === "edit" &&
+      library.classOf(current.source.recordId) !== "removed" &&
       normalized === normalizeTitle(current.base.title))
   ) {
     return null;
@@ -278,7 +281,8 @@ export function findTitleProblem(
 
   const holder = library.visible.find(
     (record) =>
-      record.id !== current.source.recordId && normalizeTitle(record.profile.title) === normalized,
+      (current.kind !== "edit" || record.id !== current.source.recordId) &&
+      normalizeTitle(record.profile.title) === normalized,
   );
 
   return holder ? { by: holder, kind: "taken" } : null;
@@ -296,6 +300,10 @@ export function describeTitleProblem(problem: TitleProblem) {
  * Library has been read, nobody can say whether the source is Bundled, so they wait for that too.
  */
 export function getTextFieldLock(library: ProfileLibrary | null, current: ProfileDraft) {
+  if (current.kind !== "edit") {
+    return null;
+  }
+
   if (!library) {
     return "Title, author, and notes unlock once the Profile Library has been read";
   }

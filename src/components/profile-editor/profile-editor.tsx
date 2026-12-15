@@ -15,7 +15,9 @@ import { isLinkedRecord } from "@/lib/profile-library";
 import { describeCollision, getSaveDecision } from "@/lib/profile-save";
 import type { ProfileFieldKey } from "@/lib/profile-settings";
 import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
+import { restoreBlocker } from "@/lib/profile-titles";
 import { PROFILE_EDITOR_TOASTER_ID } from "@/lib/toast";
+import { getProfileTitle } from "@/lib/workflow-utils";
 import { useBridgeSettingsQuery, useSaveProfileMutation } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
@@ -92,6 +94,23 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       if (collision.kind === "visible") {
         action = { label: "Open", onClick: () => openInLibrary(collision.record.id) };
       } else if (library?.classOf(collision.record.id) === "removed" && !removal.isPending) {
+        const holder = restoreBlocker(library, collision.record);
+        if (holder) {
+          return [
+            { action: { label: "Restore" }, text: describeCollision(collision), tone: "warning" },
+            {
+              action: {
+                label: "Open",
+                onClick: () => {
+                  useProfileLibraryUiStore.getState().setChip("all");
+                  openInLibrary(holder.id);
+                },
+              },
+              text: `Another profile is titled ${getProfileTitle(holder.profile)}. Rename it first.`,
+              tone: "warning",
+            },
+          ];
+        }
         action = {
           label: "Restore",
           onClick: () =>

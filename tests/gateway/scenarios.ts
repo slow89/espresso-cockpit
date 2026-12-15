@@ -68,6 +68,7 @@ export interface GatewayScenarioState {
   scaleSnapshot: ScaleSnapshot | null;
   shotDetails: Record<string, ShotDetailRecord>;
   shots: ShotListResponse;
+  visualizerProfiles?: Record<string, ProfileRecord["profile"]>;
   visualizerSettings: VisualizerPluginSettings;
   waterLevels: MachineWaterLevels;
   workflow: WorkflowRecord;
@@ -1231,6 +1232,34 @@ export const gatewayScenarios = {
         },
       },
     ],
+  }),
+  "profile-clashes": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["profile-clashes"],
+    faults: [],
+    scenarioId: "profile-clashes",
+    state: buildBaseState({
+      bundledManifest: buildManifest([...buildEditorRecords(), ...buildProfiles()]),
+      profiles: [
+        ...buildEditorRecords().filter((record) => record.id !== "old-daily"),
+        operatorRecord("old-daily", buildDailyProfile({}, { 0: { temperature: 92.5 } }), {
+          metadata: { comment: "First attempt" },
+          parentId: "daily-v1",
+          visibility: "deleted",
+        }),
+        bundledRecord("bundled-house", "house.json", buildHouseFirstPass(), {
+          visibility: "hidden",
+        }),
+        operatorRecord("house", { ...buildWorkflow().profile }),
+      ],
+      visualizerProfiles: {
+        DAY1: buildDailyProfile({ title: "Daily" }, { 1: { temperature: 91 } }),
+        OLD1: buildDailyProfile({ title: "Previous recipe" }, { 0: { temperature: 92.5 } }),
+        SAME: buildDailyProfile({ title: "Another name" }),
+        HOME: buildHouseFirstPass(),
+      },
+    }),
+    steps: [],
   }),
   "profile-editor": buildScenario({
     defaultRoute: "/workflows",

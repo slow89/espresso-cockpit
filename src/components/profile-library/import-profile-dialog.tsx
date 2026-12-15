@@ -3,14 +3,18 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ModalDialog } from "@/components/ui/modal-dialog";
+import type { ProfileLibrary } from "@/lib/profile-library";
 import { isVisualizerEnabled } from "@/lib/visualizer";
 import { useImportVisualizerProfileMutation, useVisualizerSettingsQuery } from "@/rest/queries";
 
+import { RestoreAction } from "./library-removal-action";
+
 interface ImportProfileDialogProps {
+  library: ProfileLibrary;
   onClose: () => void;
 }
 
-export function ImportProfileDialog({ onClose }: ImportProfileDialogProps) {
+export function ImportProfileDialog({ library, onClose }: ImportProfileDialogProps) {
   // An editable draft, cleared once it has been imported.
   const [shareCode, setShareCode] = useState("");
   const { data: visualizerSettings } = useVisualizerSettingsQuery();
@@ -61,8 +65,11 @@ export function ImportProfileDialog({ onClose }: ImportProfileDialogProps) {
             {importMutation.error.message}
           </p>
         ) : importMutation.data ? (
-          <p className="mt-1.5 font-mono text-[0.72rem] leading-4 text-highlight">
-            Imported {importMutation.data.profileTitle || "Visualizer profile"}.
+          <p
+            role="status"
+            className="mt-1.5 break-words font-mono text-[0.78rem] leading-5 text-highlight"
+          >
+            {importMutation.data.message}
           </p>
         ) : (
           <p className="mt-1.5 font-mono text-[0.72rem] leading-4 text-muted-foreground/60">
@@ -70,7 +77,14 @@ export function ImportProfileDialog({ onClose }: ImportProfileDialogProps) {
           </p>
         )}
 
-        <div className="mt-3 flex justify-end">
+        <div className="mt-3 flex items-center justify-end gap-3">
+          {importMutation.data?.removed ? (
+            <RestoreAction
+              library={library}
+              record={importMutation.data.removed}
+              onDone={onClose}
+            />
+          ) : null}
           <Button
             className="h-10 rounded-[3px] px-3 font-mono text-[0.72rem] uppercase tracking-[0.1em]"
             onClick={onClose}

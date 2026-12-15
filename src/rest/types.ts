@@ -248,7 +248,7 @@ export const visualizerImportResultSchema = z.looseObject({
   profileTitle: optionalString,
   profileId: optionalString,
   shotId: optionalString,
-  workflowResult: z.unknown().optional(),
+  workflowResult: profileRecordSchema,
   error: optionalString,
 });
 

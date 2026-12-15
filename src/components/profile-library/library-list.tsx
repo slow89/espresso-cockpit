@@ -112,7 +112,9 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
         ) : null}
       </div>
 
-      {isImportOpen ? <ImportProfileDialog onClose={() => setIsImportOpen(false)} /> : null}
+      {isImportOpen ? (
+        <ImportProfileDialog library={library} onClose={() => setIsImportOpen(false)} />
+      ) : null}
     </section>
   );
 }

@@ -3,6 +3,7 @@ import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/r
 import type { ProfileLibrary } from "@/lib/profile-library";
 import { createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
 import { saveProfile, type WritableSaveDecision } from "@/rest/profile-commands";
+import { importProfile } from "@/rest/profile-transfers";
 import { queryClient } from "@/rest/query-client";
 import { type MachineStateChange, type ProfileRecord, type WorkflowProfile } from "@/rest/types";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
@@ -353,8 +354,8 @@ export function useImportVisualizerProfileMutation() {
   const gatewayOrigin = useGatewayOrigin();
 
   return useMutation({
-    mutationFn: (shareCode: string) => getClient(gatewayOrigin).importVisualizerProfile(shareCode),
-    onSuccess: async () => {
+    mutationFn: (shareCode: string) => importProfile(getClient(gatewayOrigin), shareCode),
+    onSettled: async () => {
       await client.invalidateQueries({
         queryKey: bridgeQueryKeys.profiles(gatewayOrigin),
       });

@@ -4,6 +4,7 @@ import { listLibraryRows, type ProfileLibrary } from "@/lib/profile-library";
 import { showProfileToast } from "@/lib/toast";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { BridgeClientError, createBridgeClient } from "@/rest/client";
+import { restoreProfile } from "@/rest/profile-transfers";
 import { bridgeQueryKeys, getGatewayOrigin } from "@/rest/queries";
 import type { ProfileRecord } from "@/rest/types";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
@@ -13,6 +14,7 @@ type Change = {
   record: ProfileRecord;
   isLoaded?: boolean;
   undo?: boolean;
+  undoRename?: boolean;
 };
 
 export function useProfileRemoval(library: ProfileLibrary) {
@@ -20,13 +22,19 @@ export function useProfileRemoval(library: ProfileLibrary) {
   const origin = getGatewayOrigin();
 
   const mutation = useMutation({
-    mutationFn: async ({ action, record }: Change) => {
+    mutationFn: async ({ action, record, undoRename }: Change) => {
       const client = createBridgeClient(origin);
       if (action === "restore") {
-        await client.setProfileVisibility(record.id, "visible");
-      } else {
-        await client.removeProfile(record.id);
+        return restoreProfile(client, record.id);
       }
+
+      await client.removeProfile(record.id);
+      if (undoRename) {
+        // Remove first so the original name never clashes while visible.
+        const { profile } = await client.getProfile(record.id);
+        await client.updateProfile(record.id, { ...profile, title: record.profile.title });
+      }
+      return null;
     },
     onSettled: () => cache.invalidateQueries({ queryKey: bridgeQueryKeys.profiles(origin) }),
     onError: (error, { record }) => {
@@ -38,7 +46,7 @@ export function useProfileRemoval(library: ProfileLibrary) {
         missing ? `${getProfileTitle(record.profile)} was already removed` : error.message,
       );
     },
-    onSuccess: (_, { action, record, isLoaded, undo }) => {
+    onSuccess: (restored, { action, record, isLoaded, undo }) => {
       const ui = useProfileLibraryUiStore.getState();
       const restoring = action === "restore";
       if (restoring) {
@@ -56,8 +64,16 @@ export function useProfileRemoval(library: ProfileLibrary) {
       if (!undo) {
         const verb = restoring ? "Restored" : record.isDefault ? "Hid" : "Deleted";
         const note = isLoaded ? " · still loaded for the next shot" : "";
-        showProfileToast(`${verb} ${getProfileTitle(record.profile)}${note}`, () => {
-          mutation.mutate({ action: restoring ? "remove" : "restore", record, undo: true });
+        const message = restored?.rename
+          ? `Restored as ${restored.rename}`
+          : `${verb} ${getProfileTitle(record.profile)}${note}`;
+        showProfileToast(message, () => {
+          mutation.mutate({
+            action: restoring ? "remove" : "restore",
+            record: restored?.record ?? record,
+            undo: true,
+            undoRename: Boolean(restored?.rename),
+          });
         });
       }
     },

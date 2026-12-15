@@ -18,10 +18,11 @@ const segments: ReadonlyArray<{ key: ProfilesSegment; label: string }> = [
 ];
 
 export function LoadedProfileStrip({
+  editing,
   library,
   link,
   loaded,
-}: Pick<ProfileLibraryView, "library" | "link" | "loaded">) {
+}: Pick<ProfileLibraryView, "editing" | "library" | "link" | "loaded">) {
   const removed = removedLoadedRecord(library, link, loaded);
   const shared = link.record && library.visibleWithTitle(link.record.profile.title).length > 1;
   const waiting = useProfileDraftStore(selectWaitingDraft);
@@ -31,7 +32,10 @@ export function LoadedProfileStrip({
 
   return (
     <header
-      className="flex shrink-0 items-center gap-3 border-b border-border/40 bg-panel-strong/30 px-2 py-1"
+      className={cn(
+        "flex shrink-0 items-center gap-x-3 border-b border-border/40 bg-panel-strong/30 px-2 py-1",
+        editing.reason && "flex-wrap",
+      )}
       data-testid="profiles-header"
     >
       <div className="flex shrink-0 gap-1">
@@ -53,7 +57,9 @@ export function LoadedProfileStrip({
         ))}
       </div>
 
-      {waiting && !resumeLoaded ? <WaitingDraftChip waiting={waiting} /> : null}
+      {waiting && !resumeLoaded ? (
+        <WaitingDraftChip waiting={waiting} disabled={editing.disabled} />
+      ) : null}
 
       <div
         className="ml-auto flex min-w-0 items-center gap-2 pr-1"
@@ -85,18 +91,26 @@ export function LoadedProfileStrip({
           />
         ) : null}
       </div>
+      {editing.reason ? (
+        <p className="basis-full py-0.5 text-center font-mono text-xs text-highlight" role="status">
+          {editing.reason}
+        </p>
+      ) : null}
     </header>
   );
 }
 
 interface WaitingDraftChipProps {
+  disabled: boolean;
   waiting: ProfileDraft;
 }
 
-function WaitingDraftChip({ waiting }: WaitingDraftChipProps) {
+function WaitingDraftChip({ disabled, waiting }: WaitingDraftChipProps) {
   return (
     <Link
-      className="flex h-10 min-w-0 max-w-[320px] items-center gap-1.5 rounded-full border border-highlight/50 bg-highlight/10 px-3 font-mono text-[0.74rem] font-semibold text-highlight transition active:bg-highlight/20"
+      className="flex h-10 min-w-0 max-w-[320px] items-center gap-1.5 rounded-full border border-highlight/50 bg-highlight/10 px-3 font-mono text-[0.74rem] font-semibold text-highlight transition active:bg-highlight/20 aria-disabled:opacity-50"
+      disabled={disabled}
+      role="link"
       to="/workflows/edit"
     >
       <Pencil aria-hidden className="size-3.5 shrink-0" />

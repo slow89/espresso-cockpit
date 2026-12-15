@@ -82,6 +82,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     normalizeTitle(source.profile.title) === normalizeTitle(current.draft.title) &&
     titleHolder(library, source);
   const messages = [
+    view.editing.reason ? { text: view.editing.reason, tone: "warning" } : null,
     view.error ? { text: view.error.message, tone: "error" } : null,
     error ? { text: error, tone: "error" } : null,
     ...describeSaveResult(),
@@ -215,13 +216,16 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         }}
         draft={current.draft}
         actions={actions}
-        isTitleLocked={Boolean(lockReason)}
+        isTitleLocked={view.editing.disabled || Boolean(lockReason)}
         onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
         onSaveAsNew={library ? () => openDraft(forkDraft(current, library)) : undefined}
       />
       <EditorMessageStrip conflict={conflict} messages={messages} />
 
-      <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)]">
+      <div
+        inert={view.editing.disabled}
+        className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)]"
+      >
         <StepList
           current={current}
           onSelectStep={showStep}
@@ -253,14 +257,16 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         </div>
       </div>
 
-      <EditorRuler
-        current={current}
-        target={
-          panel === "profile"
-            ? { field: boundProfileField, kind: "profile" }
-            : { field: boundStepField, kind: "step" }
-        }
-      />
+      <div className="contents" inert={view.editing.disabled}>
+        <EditorRuler
+          current={current}
+          target={
+            panel === "profile"
+              ? { field: boundProfileField, kind: "profile" }
+              : { field: boundStepField, kind: "step" }
+          }
+        />
+      </div>
 
       {/* Above the ruler and right of the Step list, so a toast covers neither one's buttons. */}
       <Toaster
@@ -271,7 +277,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       />
 
       {confirm ? <DiscardConfirmDialog {...confirm} confirmLabel="Discard and load" /> : null}
-      {sheet ? (
+      {sheet && !view.editing.disabled ? (
         <EditorTextSheet
           current={current}
           key={sheet.kind === "profile" ? sheet.field : `step-${sheet.stepKey}`}

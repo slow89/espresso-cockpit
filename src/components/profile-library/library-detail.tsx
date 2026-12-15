@@ -19,8 +19,9 @@ import { LibraryBadge } from "./library-badge";
 import { LibraryEditAction } from "./library-edit-action";
 import { LibraryRemovalAction } from "./library-removal-action";
 import { LibraryUseAction } from "./library-use-action";
-import { useProfileRemoval } from "./use-profile-removal";
+import { LibraryWriteButton } from "./library-write-button";
 import type { ProfileLibraryView } from "./use-profile-library";
+import { useProfileRemoval } from "./use-profile-removal";
 
 interface LibraryDetailProps extends Pick<ProfileLibraryView, "library" | "link" | "loaded"> {
   record: ProfileRecord;
@@ -152,7 +153,7 @@ interface HideActionProps extends Pick<LibraryDetailProps, "library" | "record">
 function HideAction({ library, record, isLoaded }: HideActionProps) {
   const change = useProfileRemoval(library);
   return (
-    <Button
+    <LibraryWriteButton
       className={actionButtonClassName}
       disabled={change.isPending}
       onClick={() => change.mutate({ action: "remove", record, isLoaded })}
@@ -161,6 +162,6 @@ function HideAction({ library, record, isLoaded }: HideActionProps) {
       variant="outline"
     >
       Hide
-    </Button>
+    </LibraryWriteButton>
   );
 }

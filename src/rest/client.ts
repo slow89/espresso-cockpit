@@ -1,6 +1,7 @@
 import { type z } from "zod";
 
 import {
+  bridgeInfoSchema,
   bridgeSettingsSchema,
   displayStateSchema,
   heartbeatResponseSchema,
@@ -163,6 +164,9 @@ export function createBridgeClient(baseUrl: string) {
 
   return {
     origin,
+    async getInfo() {
+      return request("/api/v1/info", bridgeInfoSchema, { signal: AbortSignal.timeout(5000) });
+    },
     async getMachineState() {
       return request("/api/v1/machine/state", machineSnapshotSchema);
     },

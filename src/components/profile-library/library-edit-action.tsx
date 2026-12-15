@@ -1,12 +1,12 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { getReplaceDraftQuestion, type ProfileDraft } from "@/lib/profile-draft";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 
 import { actionButtonClassName } from "./action-button";
 import { DiscardConfirmDialog } from "./discard-confirm-dialog";
+import { LibraryWriteButton } from "./library-write-button";
 
 interface LibraryEditActionProps {
   label: string;
@@ -45,7 +45,7 @@ export function LibraryEditAction({
 
   return (
     <>
-      <Button
+      <LibraryWriteButton
         className={actionButtonClassName}
         disabled={disabled}
         onClick={handleEdit}
@@ -54,7 +54,7 @@ export function LibraryEditAction({
         variant="outline"
       >
         {label}
-      </Button>
+      </LibraryWriteButton>
 
       {pending ? (
         <DiscardConfirmDialog

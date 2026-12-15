@@ -1,7 +1,6 @@
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
 import { WorkflowEmptyState } from "@/components/workflows/workflow-empty-state";
 import { openNewDraft } from "@/lib/profile-creation";
 import {
@@ -18,6 +17,7 @@ import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 import { ImportProfileDialog } from "./import-profile-dialog";
 import { LibraryBadge } from "./library-badge";
 import { LibraryEditAction } from "./library-edit-action";
+import { LibraryWriteButton } from "./library-write-button";
 import type { ProfileLibraryView } from "./use-profile-library";
 
 /**
@@ -54,7 +54,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
           disabled={isPending}
           label="+ New"
         />
-        <Button
+        <LibraryWriteButton
           className="h-10 rounded-[3px] px-3 font-mono text-[0.72rem] uppercase tracking-[0.1em]"
           onClick={() => setIsImportOpen(true)}
           size="sm"
@@ -62,7 +62,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
           variant="outline"
         >
           Import
-        </Button>
+        </LibraryWriteButton>
       </div>
 
       <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/30 px-2 py-1.5">

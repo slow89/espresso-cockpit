@@ -39,10 +39,10 @@ export function useDialIn(current: ProfileDraft, view: ProfileLibraryView) {
   } = useProfileWorkflow(view, { replaces: !isLoaded });
   const saveMutation = useSaveProfileMutation();
   const save = getSaveDecision(library, current);
-  const writing = workflow.isPending || saveMutation.isPending;
+  const locked = view.editing.disabled || workflow.isPending || saveMutation.isPending;
   // Our own Save and trial update the query caches before they rebase the draft.
-  const change = writing ? null : reconcileDraft(current, view);
-  const pending = writing || change !== null;
+  const change = locked ? null : reconcileDraft(current, view);
+  const pending = locked || change !== null;
   const wasMerged = useProfileDraftStore((state) => state.mergedBase === current.base);
 
   // Only automatic updates cross from the query cache to the persisted draft. A newer edit wins.

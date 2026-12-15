@@ -3,9 +3,15 @@ import {
   linkActiveProfile,
   type ActiveProfileLink,
 } from "@/lib/profile-library";
-import { useBundledManifestQuery, useProfilesQuery, useWorkflowQuery } from "@/rest/queries";
+import {
+  useBundledManifestQuery,
+  useProfileEditing,
+  useProfilesQuery,
+  useWorkflowQuery,
+} from "@/rest/queries";
 
 export function useProfileLibrary() {
+  const editing = useProfileEditing();
   const profilesQuery = useProfilesQuery();
   const { data: manifest } = useBundledManifestQuery();
   const { data: workflow } = useWorkflowQuery();
@@ -17,6 +23,7 @@ export function useProfileLibrary() {
       : { record: null, status: "unknown" };
 
   return {
+    editing,
     error: profilesQuery.error,
     isPending: profilesQuery.isPending,
     isRead: Boolean(profilesQuery.data),

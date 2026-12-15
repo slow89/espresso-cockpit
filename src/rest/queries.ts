@@ -1,5 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { profileEditingBlocker } from "@/lib/profile-editing";
 import type { ProfileLibrary } from "@/lib/profile-library";
 import { createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
 import { saveProfile, type WritableSaveDecision } from "@/rest/profile-commands";
@@ -23,6 +24,7 @@ function getClient(gatewayOrigin = getGatewayOrigin()) {
 export const bridgeQueryKeys = {
   root: ["bridge"] as const,
   all: (gatewayOrigin: string) => [...bridgeQueryKeys.root, gatewayOrigin] as const,
+  info: (gatewayOrigin: string) => [...bridgeQueryKeys.all(gatewayOrigin), "info"] as const,
   settings: (gatewayOrigin: string) => [...bridgeQueryKeys.all(gatewayOrigin), "settings"] as const,
   machineCalibration: (gatewayOrigin: string) =>
     [...bridgeQueryKeys.all(gatewayOrigin), "machine-calibration"] as const,
@@ -134,6 +136,21 @@ export function useMachineCalibrationQuery() {
 export function useWorkflowQuery() {
   const gatewayOrigin = useGatewayOrigin();
   return useQuery(workflowQueryOptions(gatewayOrigin));
+}
+
+export function useProfileEditing() {
+  const origin = useGatewayOrigin();
+  const { data, isPending } = useQuery({
+    queryKey: bridgeQueryKeys.info(origin),
+    queryFn: () =>
+      getClient(origin)
+        .getInfo()
+        .catch(() => null),
+    staleTime: "static",
+    gcTime: Infinity,
+  });
+  const reason = profileEditingBlocker(data?.version ?? null);
+  return { disabled: isPending || reason !== null, reason };
 }
 
 export function useProfilesQuery() {

@@ -22,7 +22,7 @@ export function WorkflowsPage() {
 
   return (
     <div className="app-shell flex flex-col overflow-hidden border-b border-border/30 bg-shell">
-      <LoadedProfileStrip library={view.library} link={view.link} loaded={view.loaded} />
+      <LoadedProfileStrip {...view} />
       <DroppedDraftNotice />
 
       {segment === "library" ? (

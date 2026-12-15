@@ -406,7 +406,11 @@ function buildHistoryRecords(): ProfileRecord[] {
   const firstPass = buildHouseFirstPass();
 
   return profileRecordListSchema.parse([
-    ...buildLibraryRecords(),
+    ...buildLibraryRecords().map((record) =>
+      record.id === "house-v1"
+        ? { ...record, profile: { ...record.profile, title: "Original blend", author: "Sam" } }
+        : record,
+    ),
     operatorRecord(
       "house-trial",
       {
@@ -883,6 +887,19 @@ const machineStateFault: GatewayRouteFault = {
   status: 500,
 };
 
+const startShot: GatewayScenarioStep = {
+  checkpoint: "shot-started",
+  label: "start-shot",
+  state: {
+    machineSnapshot: buildMachineSnapshot({
+      state: {
+        state: "espresso",
+        substate: "pouring",
+      },
+    }),
+  },
+};
+
 export const gatewayScenarios = {
   "dashboard-active-shot": buildScenario({
     defaultRoute: "/",
@@ -1218,20 +1235,7 @@ export const gatewayScenarios = {
         },
       }),
     }),
-    steps: [
-      {
-        checkpoint: "shot-started",
-        label: "start-shot",
-        state: {
-          machineSnapshot: buildMachineSnapshot({
-            state: {
-              state: "espresso",
-              substate: "pouring",
-            },
-          }),
-        },
-      },
-    ],
+    steps: [startShot],
   }),
   "profile-clashes": buildScenario({
     defaultRoute: "/workflows",
@@ -1289,14 +1293,14 @@ export const gatewayScenarios = {
   }),
   "workflows-history": buildScenario({
     defaultRoute: "/workflows",
-    expectedCheckpoints: ["workflows-history"],
+    expectedCheckpoints: ["workflows-history", "shot-started"],
     faults: [],
     scenarioId: "workflows-history",
     state: buildBaseState({
       bundledManifest: buildManifest(buildHistoryRecords(), ["rao.json"]),
       profiles: buildHistoryRecords(),
     }),
-    steps: [],
+    steps: [startShot],
   }),
   "workflows-library": buildScenario({
     defaultRoute: "/workflows",

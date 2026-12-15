@@ -6,6 +6,7 @@ import {
   findVisibleVersion,
   getCreatedAtMs,
   hasRevisionMarker,
+  normalizeTitle,
   type ProfileLibrary,
   type RecordClass,
 } from "@/lib/profile-library";
@@ -230,4 +231,38 @@ function compareNewestFirst(left: ProfileRecord, right: ProfileRecord) {
 
 function compareOldestFirst(left: ProfileRecord, right: ProfileRecord) {
   return getCreatedAtMs(left) - getCreatedAtMs(right) || left.id.localeCompare(right.id);
+}
+
+export function versionBlocker(
+  library: ProfileLibrary,
+  current: ProfileRecord,
+  target: ProfileRecord,
+  undo = false,
+) {
+  if (library.classOf(target.id) === "retired") {
+    const filename = target.metadata?.filename;
+    const replacement = filename
+      ? library.visible.find((record) => record.isDefault && record.metadata?.filename === filename)
+      : undefined;
+    return {
+      kind: "retired" as const,
+      reason: "A Bridge update replaced this version",
+      link: replacement,
+      label: replacement && `Current Bundled version: ${getProfileTitle(replacement.profile)} ›`,
+    };
+  }
+
+  if (target.isDefault || (undo && current.isDefault)) {
+    const holder = library.visible.find(
+      (record) =>
+        record.id !== current.id &&
+        normalizeTitle(record.profile.title) === normalizeTitle(target.profile.title),
+    );
+    if (holder) {
+      const reason = `Another profile is titled ${getProfileTitle(holder.profile)}`;
+      return { kind: "clash" as const, reason, link: holder, label: reason + " ›" };
+    }
+  }
+
+  return null;
 }

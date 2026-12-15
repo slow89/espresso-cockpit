@@ -20,7 +20,7 @@ type ExpectedWorkflow = { origin: string; loaded: WorkflowProfile | undefined };
 type Write = {
   expected: ExpectedWorkflow;
   profile: WorkflowProfile;
-  kind: "load" | "trial" | "revert" | "after-save";
+  kind: "load" | "trial" | "revert" | "after-save" | "go-back";
 };
 const changed = "The loaded profile changed. Review it before loading another.";
 
@@ -54,23 +54,26 @@ export function useProfileWorkflow(
     );
   }
 
+  function assertWritable(expected: ExpectedWorkflow) {
+    // The Bridge can start a shot or load another copy while a Revision is being saved.
+    if (!isCurrent(expected)) throw new Error(changed);
+    const latest = cache.getQueryState(machineStateQueryOptions(expected.origin).queryKey);
+    const deviceList = useDevicesStore.getState();
+    const reading = readMachine({
+      devices: deviceList.connection === "live" ? deviceList.devices : null,
+      state:
+        useMachineStore.getState().liveConnection === "live" && latest?.status === "success"
+          ? latest.data?.state.state
+          : undefined,
+    });
+    const gate = getWorkflowAction(link, expected.loaded, reading, false);
+    if (gate.kind === "blocked") throw new Error(gate.reason);
+  }
+
   const mutation = useMutation({
     networkMode: "always",
     mutationFn: async ({ profile, expected }: Write) => {
-      // The Bridge can start a shot or load another copy while a Revision is being saved.
-      if (!isCurrent(expected)) throw new Error(changed);
-      const latest = cache.getQueryState(machineStateQueryOptions(expected.origin).queryKey);
-      const deviceList = useDevicesStore.getState();
-      const reading = readMachine({
-        devices: deviceList.connection === "live" ? deviceList.devices : null,
-        state:
-          useMachineStore.getState().liveConnection === "live" && latest?.status === "success"
-            ? latest.data?.state.state
-            : undefined,
-      });
-      const gate = getWorkflowAction(link, expected.loaded, reading, false);
-      if (gate.kind === "blocked") throw new Error(gate.reason);
-
+      assertWritable(expected);
       return createBridgeClient(expected.origin).updateWorkflow({ profile });
     },
     onSuccess: (workflow, { expected }) => {
@@ -100,5 +103,5 @@ export function useProfileWorkflow(
       question.proceed();
     },
   };
-  return { action, mutation, request, expected, confirm, blockedReason };
+  return { action, mutation, request, expected, confirm, blockedReason, assertWritable };
 }

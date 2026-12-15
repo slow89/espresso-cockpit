@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
 
+import { normalizeTitle } from "@/lib/profile-library";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { cn } from "@/lib/utils";
 import { selectWaitingDraft, useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore, type ProfilesSegment } from "@/stores/profile-library-ui-store";
 
+import { LibraryEditAction } from "./library-edit-action";
 import { LibraryBadge } from "./library-badge";
 import type { ProfileLibraryView } from "./use-profile-library";
 
@@ -14,7 +16,17 @@ const segments: ReadonlyArray<{ key: ProfilesSegment; label: string }> = [
   { key: "setup", label: "Shot setup" },
 ];
 
-export function LoadedProfileStrip({ link, loaded }: Pick<ProfileLibraryView, "link" | "loaded">) {
+export function LoadedProfileStrip({
+  library,
+  link,
+  loaded,
+}: Pick<ProfileLibraryView, "library" | "link" | "loaded">) {
+  const removed =
+    link.status === "not-saved" && loaded && normalizeTitle(loaded.title)
+      ? library.removed.find(
+          (record) => normalizeTitle(record.profile.title) === normalizeTitle(loaded.title),
+        )
+      : null;
   const segment = useProfileLibraryUiStore((state) => state.segment);
   const setSegment = useProfileLibraryUiStore((state) => state.setSegment);
 
@@ -61,6 +73,9 @@ export function LoadedProfileStrip({ link, loaded }: Pick<ProfileLibraryView, "l
           <LibraryBadge tone="warning">Differs from saved</LibraryBadge>
         ) : null}
         {link.status === "not-saved" ? <LibraryBadge tone="warning">Not saved</LibraryBadge> : null}
+        {removed && loaded ? (
+          <LibraryEditAction record={{ ...removed, profile: loaded }} label="Edit loaded" />
+        ) : null}
       </div>
     </header>
   );

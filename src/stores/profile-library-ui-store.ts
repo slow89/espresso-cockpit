@@ -16,6 +16,8 @@ export type OpenHistory = {
 type ProfileLibraryUiState = {
   chip: LibraryChip;
   history: OpenHistory | null;
+  removedId: string | null;
+  selectRemoved: (id: string | null) => void;
   segment: ProfilesSegment;
   selectedRecordId: string | null;
   /** Closes History, selecting `recordId` in the Library when given. */
@@ -35,6 +37,8 @@ type ProfileLibraryUiState = {
 export const useProfileLibraryUiStore = create<ProfileLibraryUiState>((set) => ({
   chip: "all",
   history: null,
+  removedId: null,
+  selectRemoved: (removedId) => set({ removedId }),
   segment: "library",
   selectedRecordId: null,
   closeHistory: (recordId) =>
@@ -43,7 +47,7 @@ export const useProfileLibraryUiStore = create<ProfileLibraryUiState>((set) => (
     set({ history: { changeView: "this-save", recordId, selectedId } }),
   selectHistoryEntry: (selectedId) =>
     set((state) => (state.history ? { history: { ...state.history, selectedId } } : {})),
-  selectRecord: (selectedRecordId) => set({ selectedRecordId }),
+  selectRecord: (selectedRecordId) => set({ selectedRecordId, removedId: null }),
   setChangeView: (changeView) =>
     set((state) => (state.history ? { history: { ...state.history, changeView } } : {})),
   setChip: (chip) => set({ chip }),

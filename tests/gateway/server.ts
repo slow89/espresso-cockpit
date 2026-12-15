@@ -283,6 +283,19 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (method === "DELETE" && /^\/api\/v1\/profiles\/[^/]+$/.test(path)) {
+    const id = decodeURIComponent(path.split("/").at(-1) ?? "");
+    const record = runtime.state.profiles.find((entry) => entry.id === id);
+    if (!record) {
+      sendJson(response, 404, { error: "Not found", message: `Profile not found: ${id}` });
+      return;
+    }
+
+    setProfileVisibility(id, { visibility: record.isDefault ? "hidden" : "deleted" });
+    sendJson(response, 200, { success: true, message: "Profile deleted", id });
+    return;
+  }
+
   if (method === "GET" && path.startsWith("/api/v1/profiles/")) {
     const profileId = decodeURIComponent(path.split("/").at(-1) ?? "");
     const profile = runtime.state.profiles.find((entry) => entry.id === profileId);

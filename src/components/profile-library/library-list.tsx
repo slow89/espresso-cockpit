@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -33,12 +34,15 @@ interface LibraryListProps extends Pick<
 }
 
 export function LibraryList({ error, isPending, library, link, selectedId }: LibraryListProps) {
+  const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
+  const selectRemoved = useProfileLibraryUiStore((state) => state.selectRemoved);
   const chip = useProfileLibraryUiStore((state) => state.chip);
   const setChip = useProfileLibraryUiStore((state) => state.setChip);
   const draftRecordId = useProfileDraftStore((state) => selectWaitingDraft(state)?.source.recordId);
   // Temporary interaction state: the dialog opens from here and doesn't outlive the tab.
   const [isImportOpen, setIsImportOpen] = useState(false);
   const rows = listLibraryRows(library, chip);
+  const [firstRemoved] = library.removed;
 
   return (
     <section className="flex min-h-0 flex-col border-b border-border/40 bg-panel/60 md:border-b-0 md:border-r">
@@ -80,6 +84,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
             isLoaded={isLinkedRecord(link, row.record)}
             isSelected={selectedId === row.record.id}
             key={row.record.id}
+            onSelect={selectRecord}
             row={row}
           />
         ))}
@@ -87,6 +92,16 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
           <div className="p-3">
             <LibraryListEmpty error={error} isPending={isPending} />
           </div>
+        ) : null}
+        {firstRemoved ? (
+          <button
+            className="flex min-h-11 w-full items-center justify-between border-b border-border/30 px-3 font-mono text-[0.78rem] font-semibold text-muted-foreground hover:bg-panel-strong/40"
+            onClick={() => selectRemoved(firstRemoved.id)}
+            type="button"
+          >
+            Removed ({library.removed.length})
+            <ChevronRight aria-hidden className="size-4" />
+          </button>
         ) : null}
       </div>
 
@@ -111,17 +126,17 @@ interface LibraryListRowProps {
   hasDraft: boolean;
   isLoaded: boolean;
   isSelected: boolean;
+  onSelect: (id: string) => void;
   row: LibraryRow;
 }
 
-function LibraryListRow({
+export function LibraryListRow({
   hasDraft,
   isLoaded,
   isSelected,
+  onSelect,
   row: { depth, record },
 }: LibraryListRowProps) {
-  const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
-
   return (
     <button
       aria-current={isSelected ? "true" : undefined}
@@ -133,7 +148,7 @@ function LibraryListRow({
         isSelected ? "bg-primary/15" : "hover:bg-panel-strong/40",
       )}
       data-testid="library-row"
-      onClick={() => selectRecord(record.id)}
+      onClick={() => onSelect(record.id)}
       ref={isSelected ? scrollRowIntoView : undefined}
       type="button"
     >

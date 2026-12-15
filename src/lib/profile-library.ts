@@ -19,6 +19,7 @@ export type ProfileLibrary = {
   childrenOf: (id: string) => ProfileRecord[];
   classOf: (id: string) => RecordClass | undefined;
   recordById: (id: string | null | undefined) => ProfileRecord | undefined;
+  removed: ProfileRecord[];
   visible: ProfileRecord[];
 };
 
@@ -96,6 +97,9 @@ export function buildProfileLibrary(
     childrenOf,
     classOf: (id) => classes.get(id),
     recordById: (id) => (id ? recordsById.get(id) : undefined),
+    removed: records
+      .filter((record) => classes.get(record.id) === "removed")
+      .sort((left, right) => timestamp(right.updatedAt) - timestamp(left.updatedAt)),
     visible: records.filter((record) => classes.get(record.id) === "visible"),
   };
 }
@@ -165,9 +169,13 @@ function getBundledFilename(record: ProfileRecord) {
 
 /** A missing or unreadable `createdAt` sorts as the oldest. */
 export function getCreatedAtMs(record: ProfileRecord) {
-  const createdAtMs = Date.parse(record.createdAt ?? "");
+  return timestamp(record.createdAt);
+}
 
-  return Number.isNaN(createdAtMs) ? -Infinity : createdAtMs;
+function timestamp(value: string | null | undefined) {
+  const ms = Date.parse(value ?? "");
+
+  return Number.isNaN(ms) ? -Infinity : ms;
 }
 
 /**
@@ -492,9 +500,15 @@ function describeOrigin(library: ProfileLibrary, record: ProfileRecord) {
   const forkSource = findForkSource(library, record);
 
   if (forkSource) {
-    const version = findVisibleVersion(library, forkSource, record) ?? forkSource;
+    const version = findVisibleVersion(library, forkSource, record);
+    if (version) {
+      return `Copy of ${getProfileTitle(version.profile)}`;
+    }
 
-    return `Copy of ${getProfileTitle(version.profile)}`;
+    const lineage = collectRevisions(library, findRevisionRoot(library, forkSource));
+    const removed = library.removed.find((entry) => lineage.includes(entry));
+
+    return `Copy of ${getProfileTitle((removed ?? forkSource).profile)}${removed ? " (removed)" : ""}`;
   }
 
   return findRevisionRoot(library, record).isDefault ? "Revised from Bundled" : null;

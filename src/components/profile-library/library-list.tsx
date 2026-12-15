@@ -87,6 +87,7 @@ export function LibraryList({ error, isPending, library, link, selectedId }: Lib
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {rows.map((row) => (
           <LibraryListRow
+            sameTitle={library.visibleWithTitle(row.record.profile.title).length > 1}
             hasDraft={draftRecordId === row.record.id}
             isLoaded={isLinkedRecord(link, row.record)}
             isSelected={selectedId === row.record.id}
@@ -132,6 +133,7 @@ function LibraryListEmpty({ error, isPending }: Pick<ProfileLibraryView, "error"
 }
 
 interface LibraryListRowProps {
+  sameTitle?: boolean;
   hasDraft: boolean;
   isLoaded: boolean;
   isSelected: boolean;
@@ -140,6 +142,7 @@ interface LibraryListRowProps {
 }
 
 export function LibraryListRow({
+  sameTitle,
   hasDraft,
   isLoaded,
   isSelected,
@@ -177,6 +180,7 @@ export function LibraryListRow({
       <span className="min-w-0 flex-1 truncate font-mono text-[0.82rem] font-semibold text-foreground">
         {getProfileTitle(record.profile)}
       </span>
+      {sameTitle ? <LibraryBadge tone="warning">Same title</LibraryBadge> : null}
       {hasDraft ? <LibraryBadge tone="warning">Draft</LibraryBadge> : null}
       {record.isDefault ? null : <LibraryBadge tone="muted">Yours</LibraryBadge>}
     </button>

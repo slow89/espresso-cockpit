@@ -23,6 +23,7 @@ export function LoadedProfileStrip({
   loaded,
 }: Pick<ProfileLibraryView, "library" | "link" | "loaded">) {
   const removed = removedLoadedRecord(library, link, loaded);
+  const shared = link.record && library.visibleWithTitle(link.record.profile.title).length > 1;
   const waiting = useProfileDraftStore(selectWaitingDraft);
   const resumeLoaded = waiting && isLoadedDraft(waiting, link, loaded, removed);
   const segment = useProfileLibraryUiStore((state) => state.segment);
@@ -67,6 +68,11 @@ export function LoadedProfileStrip({
         <p className="truncate font-mono text-[0.83rem] font-semibold text-foreground">
           {getStripTitle({ link, loaded })}
         </p>
+        {shared ? (
+          <span className="shrink-0 font-mono text-[0.83rem] text-muted-foreground">
+            · {link.record?.isDefault ? "Bundled" : "Yours"}
+          </span>
+        ) : null}
         {link.status === "differs" ? (
           <LibraryBadge tone="warning">Differs from saved</LibraryBadge>
         ) : null}

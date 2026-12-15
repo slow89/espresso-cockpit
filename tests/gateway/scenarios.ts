@@ -1237,6 +1237,30 @@ export const gatewayScenarios = {
     }),
     steps: [startShot],
   }),
+  "profile-shared-titles": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["profile-shared-titles"],
+    faults: [],
+    scenarioId: "profile-shared-titles",
+    state: buildBaseState({
+      bundledManifest: buildManifest(buildEditorRecords()),
+      profiles: [
+        ...buildEditorRecords(),
+        operatorRecord(
+          "mine",
+          buildDailyProfile(
+            { title: "Londonium", notes: "Lower pressure and a longer bloom." },
+            { 1: { seconds: 12 }, 2: { pressure: 8 } },
+          ),
+        ),
+        operatorRecord("second-daily", buildDailyProfile({}, { 1: { seconds: 15 } })),
+      ],
+      workflow: buildWorkflow({
+        profile: buildEditorRecords().find((record) => record.id === "bundled-londonium")!.profile,
+      }),
+    }),
+    steps: [],
+  }),
   "profile-clashes": buildScenario({
     defaultRoute: "/workflows",
     expectedCheckpoints: ["profile-clashes"],

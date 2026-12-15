@@ -15,6 +15,7 @@ import {
   selectStep,
   type ProfileDraft,
   type ProfileTextField,
+  type SheetTarget,
 } from "@/lib/profile-draft";
 import type { BeverageType, ProfileFieldKey } from "@/lib/profile-settings";
 import { stepMemorySchema, type StepEdit } from "@/lib/profile-step-edits";
@@ -94,7 +95,9 @@ interface ProfileDraftState {
   editStep: (stepKey: string, edit: StepEdit) => void;
   moveDivider: (by: -1 | 1) => void;
   moveStep: (stepKey: string, by: -1 | 1) => void;
-  openDraft: (next: ProfileDraft) => void;
+  openDraft: (next: ProfileDraft, sheet?: SheetTarget | null) => void;
+  sheet: SheetTarget | null;
+  setSheet: (sheet: SheetTarget | null) => void;
   /** Returns whether the Step came back. It doesn't once the Steps have changed since. */
   restoreDeletedStep: (deletion: StepDeletion) => boolean;
   selectStep: (stepKey: string) => void;
@@ -163,7 +166,9 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
         editStep: (stepKey, edit) => update((current) => editStep(current, stepKey, edit)),
         moveDivider: (by) => update((current) => moveDivider(current, by)),
         moveStep: (stepKey, by) => update((current) => moveStep(current, stepKey, by)),
-        openDraft: (next) => set({ current: next, mergedBase: undefined }),
+        openDraft: (next, sheet = null) => set({ current: next, mergedBase: undefined, sheet }),
+        sheet: null,
+        setSheet: (sheet) => set({ sheet }),
         restoreDeletedStep: (deletion) => {
           const current = get().current;
           const restored = current && restoreDeletedStep(current, deletion);

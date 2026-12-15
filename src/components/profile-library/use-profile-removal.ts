@@ -1,6 +1,11 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
-import { listLibraryRows, type ProfileLibrary } from "@/lib/profile-library";
+import {
+  buildProfileLibrary,
+  listLibraryRows,
+  normalizeTitle,
+  type ProfileLibrary,
+} from "@/lib/profile-library";
 import { showProfileToast } from "@/lib/toast";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { BridgeClientError, createBridgeClient } from "@/rest/client";
@@ -10,7 +15,7 @@ import type { ProfileRecord } from "@/rest/types";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 type Change = {
-  action: "remove" | "restore";
+  action: "remove" | "restore" | { undoHide: readonly ProfileRecord[] };
   record: ProfileRecord;
   isLoaded?: boolean;
   undo?: boolean;
@@ -26,6 +31,22 @@ export function useProfileRemoval(library: ProfileLibrary) {
       const client = createBridgeClient(origin);
       if (action === "restore") {
         return restoreProfile(client, record.id);
+      }
+
+      if (action !== "remove") {
+        const latest = buildProfileLibrary(await client.listProfiles(), null);
+        const hidden = latest.recordById(record.id);
+        const holders = latest.visibleWithTitle(record.profile.title);
+        if (
+          !hidden?.isDefault ||
+          hidden.visibility !== "hidden" ||
+          normalizeTitle(hidden.profile.title) !== normalizeTitle(record.profile.title) ||
+          holders.some((holder) => !action.undoHide.some((prior) => prior.id === holder.id))
+        ) {
+          throw new Error("Profiles changed. Check Removed before restoring.");
+        }
+        await client.setProfileVisibility(record.id, "visible");
+        return null;
       }
 
       await client.removeProfile(record.id);
@@ -48,7 +69,7 @@ export function useProfileRemoval(library: ProfileLibrary) {
     },
     onSuccess: (restored, { action, record, isLoaded, undo }) => {
       const ui = useProfileLibraryUiStore.getState();
-      const restoring = action === "restore";
+      const restoring = action !== "remove";
       if (restoring) {
         ui.setChip("all");
         ui.selectRecord(record.id);
@@ -69,7 +90,11 @@ export function useProfileRemoval(library: ProfileLibrary) {
           : `${verb} ${getProfileTitle(record.profile)}${note}`;
         showProfileToast(message, () => {
           mutation.mutate({
-            action: restoring ? "remove" : "restore",
+            action: restoring
+              ? "remove"
+              : record.isDefault
+                ? { undoHide: library.visibleWithTitle(record.profile.title) }
+                : "restore",
             record: restored?.record ?? record,
             undo: true,
             undoRename: Boolean(restored?.rename),

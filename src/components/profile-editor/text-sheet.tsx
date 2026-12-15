@@ -8,14 +8,10 @@ import {
   findTitleProblem,
   type ProfileDraft,
   type ProfileTextField,
+  type SheetTarget,
 } from "@/lib/profile-draft";
 import { getStepName } from "@/lib/profile-step";
 import type { ProfileLibrary } from "@/lib/profile-library";
-
-/** What the text sheet is open on: a profile field, or a Step's name. */
-export type SheetTarget =
-  | { kind: "profile"; field: ProfileTextField }
-  | { kind: "step-name"; stepKey: string };
 
 type TextProblem = { blocksDone: boolean; message: string };
 

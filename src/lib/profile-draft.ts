@@ -24,6 +24,11 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 /** The profile fields the editor's text sheet changes. */
 export type ProfileTextField = "author" | "notes" | "title";
 
+/** What the text sheet is open on: a profile field, or a Step's name. */
+export type SheetTarget =
+  | { kind: "profile"; field: ProfileTextField }
+  | { kind: "step-name"; stepKey: string };
+
 type DraftOrigin =
   | { kind: "new"; source: null }
   | { kind: "edit" | "fork"; source: { recordId: string; title: string } };
@@ -361,11 +366,9 @@ export function findTitleProblem(
     return null;
   }
 
-  const holder = library.visible.find(
-    (record) =>
-      (current.kind !== "edit" || record.id !== current.source.recordId) &&
-      normalizeTitle(record.profile.title) === normalized,
-  );
+  const holder = library
+    .visibleWithTitle(title)
+    .find((record) => current.kind !== "edit" || record.id !== current.source.recordId);
 
   return holder ? { by: holder, kind: "taken" } : null;
 }

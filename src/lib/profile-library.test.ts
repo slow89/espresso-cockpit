@@ -580,7 +580,44 @@ describe("linking the Active Profile", () => {
   });
 
   describe("with two visible profiles sharing the title", () => {
-    it("prefers the operator's over a Bundled Profile", () => {
+    const original = house({
+      steps: [90, 91, 92].map((temperature) => ({ temperature, pressure: 9 })),
+    });
+    const mine = house({
+      title: " HOUSE ",
+      steps: original.steps,
+      target_volume: 40,
+      tank_temperature: 70,
+    });
+    const records = [
+      record("mine", { profile: mine }),
+      bundled("original", "b.json", { profile: original }),
+    ];
+
+    it("follows Use on either record, including an exact Bundled match", () => {
+      expect(link(records, original)).toMatchObject({
+        record: { id: "original" },
+        status: "saved",
+      });
+      expect(link(records, mine)).toMatchObject({ record: { id: "mine" }, status: "saved" });
+    });
+
+    it("counts a uniform Brew temperature shift as one change", () => {
+      const drift = house({
+        steps: [91, 92, 93].map((temperature) => ({ temperature, pressure: 9 })),
+      });
+      const other = record("warmer", { profile: { ...mine, steps: drift.steps } });
+      expect(link([...records, other], drift)).toMatchObject({
+        record: { id: "original" },
+        status: "differs",
+      });
+    });
+
+    it("links a trial to the closest recipe even when none is exact", () => {
+      expect(link(records, { ...original, target_volume: 25 }).record?.id).toBe("original");
+    });
+
+    it("prefers the operator's over a Bundled Profile on a tie", () => {
       const result = link(
         [
           bundled("bundled", "b.json", { createdAt: newer, profile: house() }),

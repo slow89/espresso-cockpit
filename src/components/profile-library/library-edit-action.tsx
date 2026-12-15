@@ -11,17 +11,23 @@ import { DiscardConfirmDialog } from "./discard-confirm-dialog";
 interface LibraryEditActionProps {
   label: string;
   disabled?: boolean;
+  openTitle?: boolean;
   createDraft: (current: ProfileDraft | null) => ProfileDraft;
 }
 
-export function LibraryEditAction({ label, disabled, createDraft }: LibraryEditActionProps) {
+export function LibraryEditAction({
+  label,
+  disabled,
+  createDraft,
+  openTitle,
+}: LibraryEditActionProps) {
   const navigate = useNavigate();
   const openDraft = useProfileDraftStore((state) => state.openDraft);
   const [pending, setPending] = useState<{ question: string; next: ProfileDraft } | null>(null);
 
   function openInEditor(next: ProfileDraft) {
     setPending(null);
-    openDraft(next);
+    openDraft(next, openTitle ? { kind: "profile", field: "title" } : null);
     void navigate({ to: "/workflows/edit" });
   }
 

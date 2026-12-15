@@ -2,11 +2,8 @@ import { normalizeTitle, type ProfileLibrary } from "@/lib/profile-library";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { ProfileRecord } from "@/rest/types";
 
-function titleHolder(library: ProfileLibrary, record: ProfileRecord) {
-  const title = normalizeTitle(record.profile.title);
-  return library.visible.find(
-    (other) => other.id !== record.id && normalizeTitle(other.profile.title) === title,
-  );
+export function titleHolder(library: ProfileLibrary, record: ProfileRecord) {
+  return library.visibleWithTitle(record.profile.title).find((other) => other.id !== record.id);
 }
 
 export function restoreBlocker(library: ProfileLibrary, record: ProfileRecord) {

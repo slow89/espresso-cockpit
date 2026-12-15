@@ -1,4 +1,5 @@
-import { getProfileTitle } from "@/lib/workflow-utils";
+import { summarizeChanges } from "@/lib/profile-changes";
+import { formatBeverageType, getProfileTitle } from "@/lib/workflow-utils";
 import type {
   BundledManifestEntry,
   DeviceSummary,
@@ -21,6 +22,7 @@ export type ProfileLibrary = {
   recordById: (id: string | null | undefined) => ProfileRecord | undefined;
   removed: ProfileRecord[];
   visible: ProfileRecord[];
+  visibleWithTitle: (title: string | null | undefined) => readonly ProfileRecord[];
 };
 
 export type LibraryChip = "all" | "yours" | "espresso" | "pourover" | "other";
@@ -93,6 +95,13 @@ export function buildProfileLibrary(
     records.map((record) => [record.id, classifyRecord(record, childrenOf, isRetired)]),
   );
 
+  const visible = records.filter((record) => classes.get(record.id) === "visible");
+  const byTitle = new Map<string, ProfileRecord[]>();
+  for (const record of visible) {
+    const title = normalizeTitle(record.profile.title);
+    if (title) byTitle.set(title, [...(byTitle.get(title) ?? []), record]);
+  }
+
   return {
     childrenOf,
     classOf: (id) => classes.get(id),
@@ -100,7 +109,8 @@ export function buildProfileLibrary(
     removed: records
       .filter((record) => classes.get(record.id) === "removed")
       .sort((left, right) => timestamp(right.updatedAt) - timestamp(left.updatedAt)),
-    visible: records.filter((record) => classes.get(record.id) === "visible"),
+    visible,
+    visibleWithTitle: (title) => byTitle.get(normalizeTitle(title)) ?? [],
   };
 }
 
@@ -327,10 +337,6 @@ export function collectRevisions(library: ProfileLibrary, root: ProfileRecord) {
   return [...versions.values()];
 }
 
-/**
- * Finds the visible profile the Active Profile belongs to. The link is derived, never stored.
- * Ticket 15 puts the fewest-changes tiebreak ahead of Yours and the latest `createdAt`.
- */
 export function linkActiveProfile(
   library: ProfileLibrary,
   loaded: WorkflowProfile | undefined,
@@ -339,13 +345,18 @@ export function linkActiveProfile(
     return { record: null, status: "none" };
   }
 
-  const title = normalizeTitle(loaded.title);
-  const [record] = library.visible
-    .filter((entry) => title && normalizeTitle(entry.profile.title) === title)
-    .sort(
-      (left, right) =>
-        compareYoursFirst(left, right) || getCreatedAtMs(right) - getCreatedAtMs(left),
-    );
+  const matches = library.visibleWithTitle(loaded.title);
+  const record =
+    matches.length < 2
+      ? matches[0]
+      : matches
+          .map((record) => ({ record, changes: summarizeChanges(record.profile, loaded).length }))
+          .sort(
+            (a, b) =>
+              a.changes - b.changes ||
+              compareYoursFirst(a.record, b.record) ||
+              getCreatedAtMs(b.record) - getCreatedAtMs(a.record),
+          )[0].record;
 
   if (!record) {
     return { record: null, status: "not-saved" };
@@ -514,14 +525,6 @@ export function describeRecord(library: ProfileLibrary, record: ProfileRecord): 
     origin: record.isDefault ? "Bundled" : "Yours",
     title: getProfileTitle(profile),
   };
-}
-
-export function formatBeverageType(beverageType: string | null | undefined) {
-  if (beverageType === "pourover") {
-    return "Pour-over";
-  }
-
-  return beverageType ? `${beverageType[0]?.toUpperCase()}${beverageType.slice(1)}` : null;
 }
 
 function describeOrigin(library: ProfileLibrary, record: ProfileRecord) {

@@ -16,7 +16,8 @@ import {
 import { describeCollision } from "@/lib/profile-save";
 import type { ProfileFieldKey } from "@/lib/profile-settings";
 import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
-import { restoreBlocker } from "@/lib/profile-titles";
+import { normalizeTitle } from "@/lib/profile-library";
+import { restoreBlocker, titleHolder } from "@/lib/profile-titles";
 import { PROFILE_EDITOR_TOASTER_ID } from "@/lib/toast";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { useBridgeSettingsQuery } from "@/rest/queries";
@@ -32,7 +33,7 @@ import { revealStep } from "./reveal-step";
 import { StepChart } from "./step-chart";
 import { StepList } from "./step-list";
 import { StepPanel, type EditorPanel } from "./step-panel";
-import { EditorTextSheet, type SheetTarget } from "./text-sheet";
+import { EditorTextSheet } from "./text-sheet";
 
 interface ProfileEditorProps {
   current: ProfileDraft;
@@ -50,11 +51,12 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const removal = useProfileRemoval(view.library);
   const { data: bridgeSettings } = useBridgeSettingsQuery();
   // Temporary interaction state: what the panel shows, which value the ruler is bound to on a Step
-  // and in Profile settings, and what the text sheet is open on.
+  // and in Profile settings.
   const [panel, setPanel] = useState<EditorPanel>("step");
   const [boundField, setBoundField] = useState<StepFieldKey>("target");
   const [boundProfileField, setBoundProfileField] = useState<ProfileFieldKey>("tank_temperature");
-  const [sheet, setSheet] = useState<SheetTarget | null>(null);
+  const sheet = useProfileDraftStore((state) => state.sheet);
+  const setSheet = useProfileDraftStore((state) => state.setSheet);
   const selectedStep = current.draft.steps?.[getSelectedStepIndex(current)];
   // A value that's been turned off, or that this Step doesn't show, hands the ruler to the target.
   const boundStepField =
@@ -74,6 +76,11 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     isReverting,
   } = useDialIn(current, view);
   const lockReason = getTextFieldLock(library, current);
+  const other =
+    source &&
+    library?.classOf(source.id) === "visible" &&
+    normalizeTitle(source.profile.title) === normalizeTitle(current.draft.title) &&
+    titleHolder(library, source);
   const messages = [
     view.error ? { text: view.error.message, tone: "error" } : null,
     error ? { text: error, tone: "error" } : null,
@@ -84,6 +91,12 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
       : null,
     current.kind === "edit" && library?.classOf(current.source.recordId) === "removed"
       ? { text: `${current.source.title} was removed. Save makes a new profile.`, tone: "warning" }
+      : null,
+    other
+      ? {
+          text: `Another profile is titled ${getProfileTitle(other.profile)}. Shots of both are filed under one name.`,
+          tone: "warning",
+        }
       : null,
     lockReason ? { text: lockReason, tone: "muted" } : null,
     saveMutation.isPending ? { text: "Save: saving…", tone: "muted" } : null,

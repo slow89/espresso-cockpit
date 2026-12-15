@@ -357,7 +357,7 @@ describe("the current version", () => {
     expect(historyOf(house, "house-v1").current?.id).toBe("house-v2");
   });
 
-  it("is null when no version is visible, titled by the newest", () => {
+  it("keeps the removed title and compares against it even if a newer version exists", () => {
     const history = historyOf(
       [
         record("a", { visibility: "deleted" }),
@@ -367,7 +367,8 @@ describe("the current version", () => {
     );
 
     expect(history.current).toBeNull();
-    expect(history.title).toBe("Newest");
+    expect(history.title).toBe("a");
+    expect(describeGoingBack(history, entry(history, "b"))).toEqual(["Every Step +1 °C"]);
   });
 });
 

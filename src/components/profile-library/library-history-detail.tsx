@@ -13,8 +13,9 @@ import { getProfileTitle } from "@/lib/workflow-utils";
 import { useProfileLibraryUiStore, type ChangeView } from "@/stores/profile-library-ui-store";
 
 import { GoBackAction } from "./go-back-action";
-import type { ProfileLibraryView } from "./use-profile-library";
 import { LibraryHistoryBadges } from "./library-history-badges";
+import { RestoreAction } from "./library-removal-action";
+import type { ProfileLibraryView } from "./use-profile-library";
 
 const changeViews: ReadonlyArray<{ key: ChangeView; label: string }> = [
   { key: "this-save", label: "What this save changed" },
@@ -31,6 +32,12 @@ export function LibraryHistoryDetail({ entry, history, view }: LibraryHistoryDet
   // Temporary interaction state: the Step the chart highlights. The parent keys this by entry.
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const { record } = entry;
+  const { removed, current } = history;
+  const action = removed ? (
+    <RestoreAction library={view.library} record={record} removed={removed} />
+  ) : current && !entry.badges.includes("Current") && !entry.badges.includes("Removed") ? (
+    <GoBackAction view={view} current={current} target={record} />
+  ) : null;
   const stepCount = record.profile.steps?.length ?? 0;
 
   return (
@@ -58,9 +65,9 @@ export function LibraryHistoryDetail({ entry, history, view }: LibraryHistoryDet
         />
         <HistoryChanges entry={entry} goingBack={describeGoingBack(history, entry)} />
       </div>
-      {history.current && !entry.badges.includes("Current") && !entry.badges.includes("Removed") ? (
+      {action ? (
         <div className="flex shrink-0 flex-wrap items-center gap-x-3 border-t border-border/40 px-2 py-1.5">
-          <GoBackAction view={view} current={history.current} target={record} />
+          {action}
         </div>
       ) : null}
     </section>

@@ -35,7 +35,6 @@ function selectVersion(id: string) {
   const ui = useProfileLibraryUiStore.getState();
   ui.setChip("all");
   ui.selectRecord(id);
-  ui.closeHistory(id);
 }
 
 export function GoBackAction({ view, current, target, collisionDraft }: GoBackProps) {

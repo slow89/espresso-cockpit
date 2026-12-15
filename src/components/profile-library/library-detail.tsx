@@ -123,17 +123,17 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
               createDraft={() => forkDraft(openEditDraft(null, record), library)}
               label="Duplicate"
             />
-            <Button
-              className={actionButtonClassName}
-              onClick={() => openHistory(record.id)}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              History
-            </Button>
           </>
         ) : null}
+        <Button
+          className={actionButtonClassName}
+          onClick={() => openHistory(record.id)}
+          size="sm"
+          type="button"
+          variant="outline"
+        >
+          History
+        </Button>
         <LibraryRemovalAction
           library={library}
           record={record}

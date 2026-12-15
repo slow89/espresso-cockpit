@@ -16,7 +16,7 @@ import {
 import { getProfileTitle } from "@/lib/workflow-utils";
 import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
-/** A `POST` to the library. New records' `metadata` holds only the revision marker. */
+/** A `POST` to the library. Only Revisions carry the revision marker. */
 export type CreateProfileRequest = {
   metadata: Record<string, unknown>;
   parentId: string;
@@ -26,7 +26,7 @@ export type CreateProfileRequest = {
 export type SaveDecision =
   | { kind: "blocked"; reason: string }
   | { kind: "update-in-place"; profile: WorkflowProfile; recordId: string }
-  | { kind: "create-revision"; request: CreateProfileRequest };
+  | { kind: "create-fork" | "create-revision"; request: CreateProfileRequest };
 
 /**
  * What an existing record a `POST` landed on is to the draft: a visible profile, an earlier version
@@ -68,6 +68,13 @@ export function getSaveDecision(
   }
 
   const profile = { ...current.draft, title: current.draft.title?.trim() };
+
+  if (library.classOf(current.source.recordId) === "removed") {
+    return {
+      kind: "create-fork",
+      request: { metadata: {}, parentId: current.source.recordId, profile },
+    };
+  }
 
   // A PUT that changes what the machine runs moves the record to a new id and orphans its
   // children, so these always make a new record and hide the source.

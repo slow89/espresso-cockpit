@@ -10,6 +10,7 @@ import { actionButtonClassName } from "./action-button";
 import { DiscardConfirmDialog } from "./discard-confirm-dialog";
 
 interface LibraryEditActionProps {
+  label?: string;
   record: ProfileRecord;
 }
 
@@ -17,7 +18,7 @@ interface LibraryEditActionProps {
  * Opens the record in the full-screen editor. It reads Resume while the record has the waiting
  * draft, and asks first when opening it would discard another profile's unsaved changes.
  */
-export function LibraryEditAction({ record }: LibraryEditActionProps) {
+export function LibraryEditAction({ record, label }: LibraryEditActionProps) {
   const navigate = useNavigate();
   const current = useProfileDraftStore((state) => state.current);
   const editRecord = useProfileDraftStore((state) => state.editRecord);
@@ -49,7 +50,7 @@ export function LibraryEditAction({ record }: LibraryEditActionProps) {
         type="button"
         variant="outline"
       >
-        {getWaitingDraft(current)?.source.recordId === record.id ? "Resume" : "Edit"}
+        {label ?? (getWaitingDraft(current)?.source.recordId === record.id ? "Resume" : "Edit")}
       </Button>
 
       {question ? (

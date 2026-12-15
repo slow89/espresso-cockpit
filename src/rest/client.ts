@@ -209,6 +209,12 @@ export function createBridgeClient(baseUrl: string) {
         body: JSON.stringify(body),
       });
     },
+    async removeProfile(id: string) {
+      const response = await fetch(`${origin}/api/v1/profiles/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      await ensureResponseOk(response, "Could not remove this profile");
+    },
     async setProfileVisibility(id: string, visibility: "visible" | "hidden") {
       return request(`/api/v1/profiles/${encodeURIComponent(id)}/visibility`, profileRecordSchema, {
         method: "PUT",

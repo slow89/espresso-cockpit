@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 
+import { useProfileRemoval } from "@/components/profile-library/use-profile-removal";
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
 import {
   getSelectedStepIndex,
@@ -42,6 +43,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const setStepName = useProfileDraftStore((state) => state.setStepName);
   const setTextField = useProfileDraftStore((state) => state.setTextField);
   const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
+  const removal = useProfileRemoval(view.library);
   const saveMutation = useSaveProfileMutation();
   const { data: bridgeSettings } = useBridgeSettingsQuery();
   // Temporary interaction state: what the panel shows, which value the ruler is bound to on a Step
@@ -62,6 +64,9 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const messages = [
     view.error ? { text: view.error.message, tone: "error" } : null,
     ...describeSaveResult(),
+    library?.classOf(current.source.recordId) === "removed"
+      ? { text: `${current.source.title} was removed. Save makes a new profile.`, tone: "warning" }
+      : null,
     lockReason ? { text: lockReason, tone: "muted" } : null,
     saveMutation.isPending ? { text: "Save: saving…", tone: "muted" } : null,
     save.kind === "blocked" ? { text: save.reason, tone: "muted" } : null,
@@ -81,10 +86,19 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
 
     if (data?.kind === "collision" && isSameDraft) {
       const { collision } = data;
-      const action =
-        collision.kind === "visible"
-          ? { label: "Open", onClick: () => openInLibrary(collision.record.id) }
-          : undefined;
+      let action: EditorMessage["action"];
+      if (collision.kind === "visible") {
+        action = { label: "Open", onClick: () => openInLibrary(collision.record.id) };
+      } else if (library?.classOf(collision.record.id) === "removed" && !removal.isPending) {
+        action = {
+          label: "Restore",
+          onClick: () =>
+            removal.mutate(
+              { action: "restore", record: collision.record },
+              { onSuccess: () => void navigate({ to: "/workflows" }) },
+            ),
+        };
+      }
 
       return [{ action, text: describeCollision(collision), tone: "warning" }];
     }

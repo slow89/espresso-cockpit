@@ -79,6 +79,21 @@ describe("Bundled Profiles", () => {
 });
 
 describe("what Save does", () => {
+  it("forks a removed source for any edit and reconnects the same draft after Restore", () => {
+    const removed = buildProfileLibrary([{ ...house, visibility: "deleted" }], []);
+    const restored = buildProfileLibrary([house], []);
+    const renamed = edit(draftOf(), [["title", "House 2"]]);
+
+    for (const draft of [renamed, cooler()]) {
+      expect(getSaveDecision(removed, draft)).toEqual({
+        kind: "create-fork",
+        request: { metadata: {}, parentId: house.id, profile: draft.draft },
+      });
+    }
+    expect(getSaveDecision(restored, renamed).kind).toBe("update-in-place");
+    expect(getSaveDecision(restored, cooler()).kind).toBe("create-revision");
+  });
+
   const turbo = record("turbo", { profile: profile({ title: "Turbo" }) });
   const library = buildProfileLibrary([house, turbo], []);
 

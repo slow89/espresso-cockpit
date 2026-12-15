@@ -11,6 +11,7 @@ import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 import { actionButtonClassName } from "./action-button";
 import { LibraryBadge } from "./library-badge";
 import { LibraryEditAction } from "./library-edit-action";
+import { LibraryRemovalAction } from "./library-removal-action";
 import { LibraryUseAction } from "./library-use-action";
 import type { ProfileLibraryView } from "./use-profile-library";
 
@@ -26,6 +27,7 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
     (state) => selectWaitingDraft(state)?.source.recordId === record.id,
   );
   const description = describeRecord(library, record);
+  const isRemoved = library.classOf(record.id) === "removed";
   const isLoaded = isLinkedRecord(link, record);
 
   return (
@@ -60,17 +62,27 @@ export function LibraryDetail({ library, link, loaded, record }: LibraryDetailPr
       </div>
 
       <div className="flex min-h-[3.25rem] shrink-0 items-center gap-3 border-t border-border/40 px-2 py-1.5">
-        <LibraryUseAction link={link} loaded={loaded} record={record} />
-        <LibraryEditAction record={record} />
-        <Button
-          className={actionButtonClassName}
-          onClick={() => openHistory(record.id)}
-          size="sm"
-          type="button"
-          variant="outline"
-        >
-          History
-        </Button>
+        {!isRemoved ? (
+          <>
+            <LibraryUseAction link={link} loaded={loaded} record={record} />
+            <LibraryEditAction record={record} />
+            <Button
+              className={actionButtonClassName}
+              onClick={() => openHistory(record.id)}
+              size="sm"
+              type="button"
+              variant="outline"
+            >
+              History
+            </Button>
+          </>
+        ) : null}
+        <LibraryRemovalAction
+          library={library}
+          record={record}
+          isLoaded={isLoaded}
+          isRemoved={isRemoved}
+        />
       </div>
     </section>
   );

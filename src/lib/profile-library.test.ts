@@ -52,6 +52,23 @@ function revisionOf(parentId: string, id: string, overrides: Partial<ProfileReco
 }
 
 describe("classifying records", () => {
+  it("lists only Removed records, most recent removal first, even with a retired version and a hidden Revision", () => {
+    const library = buildProfileLibrary(
+      [
+        record("first", { visibility: "deleted", updatedAt: older }),
+        bundled("old", "a.json", { visibility: "hidden" }),
+        bundled("current", "a.json", { createdAt: newer, visibility: "hidden", updatedAt: newer }),
+        record("visible"),
+        revisionOf("visible", "superseded", { visibility: "hidden" }),
+        bundled("retired", "gone.json", { visibility: "hidden" }),
+        record("undated", { visibility: "hidden" }),
+      ],
+      [{ filename: "a.json" }],
+    );
+
+    expect(library.removed.map((record) => record.id)).toEqual(["current", "first", "undated"]);
+  });
+
   const cases: Array<{
     expected: RecordClass;
     manifest?: string[] | null;
@@ -878,7 +895,7 @@ describe("describing a record", () => {
         ],
         "fork",
       ),
-    ).toBe("0 Steps · Copy of Gone");
+    ).toBe("0 Steps · Copy of Gone (removed)");
   });
 
   it("still reads as a copy after a Fork is revised", () => {

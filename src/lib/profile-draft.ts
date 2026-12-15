@@ -268,7 +268,11 @@ export function findTitleProblem(
     return { kind: "empty" };
   }
 
-  if (!library || normalized === normalizeTitle(current.base.title)) {
+  if (
+    !library ||
+    (library.classOf(current.source.recordId) !== "removed" &&
+      normalized === normalizeTitle(current.base.title))
+  ) {
     return null;
   }
 
@@ -298,7 +302,11 @@ export function getTextFieldLock(library: ProfileLibrary | null, current: Profil
 
   const source = library.recordById(current.source.recordId);
 
-  if (source?.isDefault && runsTheSame(current.base, current.draft)) {
+  if (
+    source?.isDefault &&
+    library.classOf(source.id) !== "removed" &&
+    runsTheSame(current.base, current.draft)
+  ) {
     return "A Bundled Profile's title, author, and notes unlock once something it runs has changed";
   }
 

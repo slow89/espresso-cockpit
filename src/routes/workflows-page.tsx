@@ -5,6 +5,7 @@ import { LibraryDetail } from "@/components/profile-library/library-detail";
 import { LibraryHistoryDetail } from "@/components/profile-library/library-history-detail";
 import { LibraryHistoryList } from "@/components/profile-library/library-history-list";
 import { LibraryList } from "@/components/profile-library/library-list";
+import { RemovedList } from "@/components/profile-library/removed-list";
 import { LoadedProfileStrip } from "@/components/profile-library/loaded-profile-strip";
 import {
   useProfileLibrary,
@@ -21,7 +22,7 @@ export function WorkflowsPage() {
 
   return (
     <div className="app-shell flex flex-col overflow-hidden border-b border-border/30 bg-shell">
-      <LoadedProfileStrip link={view.link} loaded={view.loaded} />
+      <LoadedProfileStrip library={view.library} link={view.link} loaded={view.loaded} />
       <DroppedDraftNotice />
 
       {segment === "library" ? (
@@ -46,6 +47,7 @@ function ProfileLibraryPanel({ view }: ProfileLibraryPanelProps) {
   const { library, link, loaded } = view;
   const openedHistory = useProfileLibraryUiStore((state) => state.history);
   const selectedRecordId = useProfileLibraryUiStore((state) => state.selectedRecordId);
+  const removedId = useProfileLibraryUiStore((state) => state.removedId);
   const history = openedHistory ? buildProfileHistory(library, openedHistory.recordId) : null;
 
   if (openedHistory && history) {
@@ -59,17 +61,24 @@ function ProfileLibraryPanel({ view }: ProfileLibraryPanelProps) {
     );
   }
 
-  const selected = resolveSelectedRecord(library, selectedRecordId, link);
+  const removed = removedId
+    ? (library.removed.find((record) => record.id === removedId) ?? library.removed[0])
+    : null;
+  const selected = removed ?? resolveSelectedRecord(library, selectedRecordId, link);
 
   return (
     <ProfileLibraryLayout>
-      <LibraryList
-        error={view.error}
-        isPending={view.isPending}
-        library={library}
-        link={link}
-        selectedId={selected?.id ?? null}
-      />
+      {removed ? (
+        <RemovedList records={library.removed} selectedId={removed.id} />
+      ) : (
+        <LibraryList
+          error={view.error}
+          isPending={view.isPending}
+          library={library}
+          link={link}
+          selectedId={selected?.id ?? null}
+        />
+      )}
       {selected ? (
         <LibraryDetail
           key={selected.id}

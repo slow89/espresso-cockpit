@@ -41,6 +41,10 @@ export async function saveProfile(
     return { collision, kind: "collision" };
   }
 
+  if (decision.kind === "create-fork") {
+    return { bothVisible: false, hiddenId: null, kind: "saved", record };
+  }
+
   const isHidden = await hideWithOneRetry(client, request.parentId);
 
   return {

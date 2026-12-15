@@ -6,6 +6,7 @@ import { useProfileDraftStore } from "@/stores/profile-draft-store";
 
 export interface EditorMessage {
   action?: { label: string; onClick?: () => void };
+  control?: React.ReactNode;
   text: string;
   tone: "error" | "muted" | "warning";
 }
@@ -68,6 +69,7 @@ export function EditorMessageStrip({ conflict, messages }: EditorMessageStripPro
           >
             {message.text}
           </p>
+          {message.control}
           {message.action ? (
             <button
               className="h-9 shrink-0 rounded-[3px] border border-border/60 px-3 font-mono text-[0.72rem] font-semibold uppercase tracking-[0.08em] text-foreground transition active:bg-panel disabled:opacity-50"

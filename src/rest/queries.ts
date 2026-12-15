@@ -218,7 +218,7 @@ export function useSaveProfileMutation() {
       if (outcome.kind === "saved") {
         client.setQueryData<ProfileRecord[]>(
           bridgeQueryKeys.profiles(gatewayOrigin),
-          (records) => records && applySave(records, outcome.record, outcome.hiddenId),
+          (records) => records && applyProfileWrite(records, outcome.record, outcome.hiddenId),
         );
       }
     },
@@ -227,7 +227,11 @@ export function useSaveProfileMutation() {
   });
 }
 
-function applySave(records: ProfileRecord[], written: ProfileRecord, hiddenId: string | null) {
+export function applyProfileWrite(
+  records: ProfileRecord[],
+  written: ProfileRecord,
+  hiddenId: string | null,
+) {
   const updated = records.map((record) => {
     if (record.id === written.id) {
       return written;

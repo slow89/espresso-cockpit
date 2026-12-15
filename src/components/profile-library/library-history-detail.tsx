@@ -12,6 +12,8 @@ import { buildFramePreviewData } from "@/lib/workflow-frame-preview";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { useProfileLibraryUiStore, type ChangeView } from "@/stores/profile-library-ui-store";
 
+import { GoBackAction } from "./go-back-action";
+import type { ProfileLibraryView } from "./use-profile-library";
 import { LibraryHistoryBadges } from "./library-history-badges";
 
 const changeViews: ReadonlyArray<{ key: ChangeView; label: string }> = [
@@ -22,9 +24,10 @@ const changeViews: ReadonlyArray<{ key: ChangeView; label: string }> = [
 interface LibraryHistoryDetailProps {
   entry: HistoryEntry;
   history: ProfileHistory;
+  view: ProfileLibraryView;
 }
 
-export function LibraryHistoryDetail({ entry, history }: LibraryHistoryDetailProps) {
+export function LibraryHistoryDetail({ entry, history, view }: LibraryHistoryDetailProps) {
   // Temporary interaction state: the Step the chart highlights. The parent keys this by entry.
   const [selectedStepIndex, setSelectedStepIndex] = useState(0);
   const { record } = entry;
@@ -55,6 +58,11 @@ export function LibraryHistoryDetail({ entry, history }: LibraryHistoryDetailPro
         />
         <HistoryChanges entry={entry} goingBack={describeGoingBack(history, entry)} />
       </div>
+      {history.current && !entry.badges.includes("Current") && !entry.badges.includes("Removed") ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 border-t border-border/40 px-2 py-1.5">
+          <GoBackAction view={view} current={history.current} target={record} />
+        </div>
+      ) : null}
     </section>
   );
 }

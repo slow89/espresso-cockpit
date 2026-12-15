@@ -195,8 +195,7 @@ export function useUpdateWorkflowMutation() {
 }
 
 /**
- * Saves a Profile Draft: a Revision, or a title, author, or notes change in place. What was written
- * goes into the cached library straight away, and the library is refetched afterwards.
+ * A saved profile goes into the cached library before the library is refetched.
  * `savedFrom` is the draft as it was when Save was tapped, so the editor can tell whether a
  * message about this Save still applies.
  */

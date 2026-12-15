@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { Pencil } from "lucide-react";
 
+import { openEditDraft } from "@/lib/profile-draft";
 import { normalizeTitle } from "@/lib/profile-library";
 import { getProfileTitle } from "@/lib/workflow-utils";
 import { cn } from "@/lib/utils";
@@ -74,7 +75,10 @@ export function LoadedProfileStrip({
         ) : null}
         {link.status === "not-saved" ? <LibraryBadge tone="warning">Not saved</LibraryBadge> : null}
         {removed && loaded ? (
-          <LibraryEditAction record={{ ...removed, profile: loaded }} label="Edit loaded" />
+          <LibraryEditAction
+            createDraft={(current) => openEditDraft(current, { ...removed, profile: loaded })}
+            label="Edit loaded"
+          />
         ) : null}
       </div>
     </header>

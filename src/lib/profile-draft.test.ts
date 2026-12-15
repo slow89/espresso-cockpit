@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 
+import { forkDraft, openNewDraft } from "./profile-creation";
 import {
   describeTitleProblem,
   discardDraftChanges,
@@ -23,6 +24,7 @@ import {
   type ProfileTextField,
 } from "./profile-draft";
 import { buildProfileLibrary, REVISION_MARKER_KEY } from "./profile-library";
+import { addStepAfter } from "./profile-step-structure";
 
 const steps = [
   { exit: null, flow: 2, name: "Fill", pressure: 3, seconds: 5, temperature: 93 },
@@ -92,7 +94,132 @@ describe("opening a draft", () => {
   it("starts over when the waiting draft is of another record", () => {
     const waiting = edit(draftOf(record("turbo")), [["notes", "Changed."]]);
 
-    expect(openEditDraft(waiting, house).source.recordId).toBe("house");
+    expect(openEditDraft(waiting, house).source?.recordId).toBe("house");
+  });
+});
+
+describe("creating profiles", () => {
+  const library = buildProfileLibrary([house], []);
+
+  it("starts New with one pressure Step and restores it on Discard", () => {
+    const opened = openNewDraft(library);
+
+    expect(opened).toMatchObject({
+      kind: "new",
+      source: null,
+      selectedStepKey: "s1",
+      stepKeys: ["s1"],
+    });
+    expect(opened.draft).toEqual({
+      title: "New profile",
+      author: "",
+      beverage_type: "espresso",
+      tank_temperature: 0,
+      target_volume: 0,
+      target_volume_count_start: 0,
+      target_weight: 0,
+      version: "2",
+      steps: [
+        {
+          name: "Step 1",
+          pump: "pressure",
+          pressure: 9,
+          sensor: "coffee",
+          temperature: 93,
+          transition: "fast",
+          seconds: 30,
+          volume: 0,
+          weight: null,
+          exit: null,
+          limiter: null,
+        },
+      ],
+    });
+    expect(getWaitingDraft(opened)).toBeNull();
+    expect(discardDraftChanges(addStepAfter(opened, "s1")).draft).toEqual(opened.draft);
+  });
+
+  it("chooses the first free title, ignoring case, spaces, and removed records", () => {
+    const taken = buildProfileLibrary(
+      [
+        house,
+        record(" NEW profile "),
+        record("New profile 2", { visibility: "deleted" }),
+        record("house COPY"),
+        record(" House copy 2 "),
+        record("House copy 4"),
+      ],
+      [],
+    );
+
+    expect(openNewDraft(taken).draft.title).toBe("New profile 2");
+    expect(forkDraft(draftOf(), taken).draft.title).toBe("House copy 3");
+  });
+
+  it("duplicates a Bundled profile with editable text and a clean retitled base", () => {
+    const bundled = record("bundled", { isDefault: true, profile: profile() });
+    const bundledLibrary = buildProfileLibrary([bundled], []);
+    const copy = forkDraft(draftOf(bundled), bundledLibrary);
+
+    expect(copy).toMatchObject({
+      kind: "fork",
+      source: { recordId: "bundled", title: "House" },
+      draft: { ...bundled.profile, title: "House copy" },
+    });
+    expect(getTextFieldLock(bundledLibrary, copy)).toBeNull();
+    expect(getWaitingDraft(copy)).toBeNull();
+    expect(bundled.profile.title).toBe("House");
+  });
+
+  it("keeps edits and Step selection on Save as new, then discards back to the retitled source", () => {
+    const edited = edit(addStepAfter(draftOf(), "s1"), [
+      ["notes", "Keep me"],
+      ["title", "Tentative"],
+    ]);
+    const copy = forkDraft(edited, library);
+
+    expect(copy.draft).toEqual({ ...edited.draft, title: "House copy" });
+    expect(copy.selectedStepKey).toBe("s3");
+    expect(copy.stepKeys).toEqual(["s1", "s3", "s2"]);
+    expect(hasUnsavedChanges(copy)).toBe(true);
+    const discarded = discardDraftChanges(copy);
+
+    expect(discarded.draft).toEqual({ ...house.profile, title: "House copy" });
+    expect(discarded.stepKeys).toEqual(["s1", "s2"]);
+    expect(getWaitingDraft(discarded)).toBeNull();
+  });
+
+  it("guards a changed copy even when opening its parent, and a changed edit when making a copy", () => {
+    const edited = edit(draftOf(), [["notes", "Keep"]]);
+    const copy = forkDraft(edited, library);
+
+    expect(getReplaceDraftQuestion(copy, openEditDraft(copy, house))).toBe(
+      "House copy has unsaved changes. Opening House discards them.",
+    );
+    expect(getReplaceDraftQuestion(edited, forkDraft(draftOf(), library))).toBe(
+      "House has unsaved changes. Opening House copy discards them.",
+    );
+    expect(getReplaceDraftQuestion(edited, openNewDraft(library))).toBe(
+      "House has unsaved changes. Opening New profile discards them.",
+    );
+  });
+
+  it("rejects a parent's title and a default title taken since opening New or Duplicate", () => {
+    const copy = forkDraft(draftOf(), library);
+    const fresh = openNewDraft(library);
+    const otherCopy = record("house copy");
+    const otherNew = record(" NEW PROFILE ");
+    const changed = buildProfileLibrary([house, otherCopy, otherNew], []);
+
+    expect(findTitleProblem(changed, copy, " HOUSE ")).toEqual({ by: house, kind: "taken" });
+    expect(findTitleProblem(changed, copy, copy.draft.title)).toEqual({
+      by: otherCopy,
+      kind: "taken",
+    });
+    expect(findTitleProblem(changed, fresh, fresh.draft.title)).toEqual({
+      by: otherNew,
+      kind: "taken",
+    });
   });
 });
 
@@ -215,19 +342,19 @@ describe("a waiting draft", () => {
   });
 
   it("asks before another profile replaces it, naming both by their current titles", () => {
-    expect(getReplaceDraftQuestion(waiting, turbo)).toBe(
+    expect(getReplaceDraftQuestion(waiting, draftOf(turbo))).toBe(
       "House espresso has unsaved changes. Opening Turbo discards them.",
     );
   });
 
   it("is resumed without asking by opening the same profile", () => {
-    expect(getReplaceDraftQuestion(waiting, house)).toBeNull();
+    expect(getReplaceDraftQuestion(waiting, openEditDraft(waiting, house))).toBeNull();
   });
 
   it("isn't guarded once clean, or when there's no draft", () => {
-    expect(getReplaceDraftQuestion(draftOf(), turbo)).toBeNull();
-    expect(getReplaceDraftQuestion(discardDraftChanges(waiting), turbo)).toBeNull();
-    expect(getReplaceDraftQuestion(null, turbo)).toBeNull();
+    expect(getReplaceDraftQuestion(draftOf(), draftOf(turbo))).toBeNull();
+    expect(getReplaceDraftQuestion(discardDraftChanges(waiting), draftOf(turbo))).toBeNull();
+    expect(getReplaceDraftQuestion(null, draftOf(turbo))).toBeNull();
   });
 });
 
@@ -253,6 +380,23 @@ describe("finishing a Save", () => {
     expect(saved.base).toBe(written.profile);
     expect(saved.draft.author).toBe("Sam");
     expect(hasUnsavedChanges(saved)).toBe(true);
+  });
+
+  it.each([
+    ["New", () => openNewDraft(buildProfileLibrary([], []))],
+    ["Copy", () => forkDraft(draftOf(), buildProfileLibrary([house], []))],
+  ] as const)("turns %s into an Edit after Save and leaves a replacement alone", (_, create) => {
+    const saving = editStepName(create(), "s1", "Bloom");
+    const replacement = create();
+    const saved = rebaseAfterSave(saving, saving, written);
+
+    expect(saved).toMatchObject({
+      kind: "edit",
+      source: { recordId: written.id, title: "House" },
+      draft: written.profile,
+    });
+    expect(getWaitingDraft(saved)).toBeNull();
+    expect(rebaseAfterSave(replacement, saving, written)).toBe(replacement);
   });
 
   it("leaves a draft of another profile alone", () => {

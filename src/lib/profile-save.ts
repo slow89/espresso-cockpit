@@ -19,14 +19,18 @@ import type { ProfileRecord, WorkflowProfile } from "@/rest/types";
 /** A `POST` to the library. Only Revisions carry the revision marker. */
 export type CreateProfileRequest = {
   metadata: Record<string, unknown>;
-  parentId: string;
+  parentId: string | null;
   profile: WorkflowProfile;
 };
 
 export type SaveDecision =
   | { kind: "blocked"; reason: string }
   | { kind: "update-in-place"; profile: WorkflowProfile; recordId: string }
-  | { kind: "create-fork" | "create-revision"; request: CreateProfileRequest };
+  | { kind: "create-profile"; request: CreateProfileRequest }
+  | {
+      kind: "create-fork" | "create-revision";
+      request: CreateProfileRequest & { parentId: string };
+    };
 
 /**
  * What an existing record a `POST` landed on is to the draft: a visible profile, an earlier version
@@ -38,8 +42,6 @@ export type SaveCollision = {
 };
 
 /**
- * What Save would do with the draft. A change to what the machine runs saves a Profile Revision,
- * Bundled Profiles included. A change to only the title, author, or notes updates in place.
  * `library` is null until the Profile Library has been read, since titles can't be checked. A value
  * the machine would wrap blocks Save first, since it has to be fixed whatever else changes.
  */
@@ -53,7 +55,7 @@ export function getSaveDecision(
     return { kind: "blocked", reason: `Save: ${blockingProblem}` };
   }
 
-  if (!hasUnsavedChanges(current)) {
+  if (current.kind === "edit" && !hasUnsavedChanges(current)) {
     return { kind: "blocked", reason: "Save: nothing has changed" };
   }
 
@@ -69,7 +71,15 @@ export function getSaveDecision(
 
   const profile = { ...current.draft, title: current.draft.title?.trim() };
 
-  if (library.classOf(current.source.recordId) === "removed") {
+  if (current.kind === "new") {
+    return { kind: "create-profile", request: { metadata: {}, parentId: null, profile } };
+  }
+
+  if (current.kind === "fork" && runsTheSame(current.base, current.draft)) {
+    return { kind: "blocked", reason: "A copy must change how the profile runs" };
+  }
+
+  if (current.kind === "fork" || library.classOf(current.source.recordId) === "removed") {
     return {
       kind: "create-fork",
       request: { metadata: {}, parentId: current.source.recordId, profile },
@@ -124,7 +134,7 @@ export function readCreateResponse(
 
 function classifyCollision(
   library: ProfileLibrary,
-  sourceId: string,
+  sourceId: string | null,
   returned: ProfileRecord,
 ): SaveCollision["kind"] {
   if (isVisible(returned)) {

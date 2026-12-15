@@ -4,6 +4,7 @@ import { Toaster } from "sonner";
 
 import { useProfileRemoval } from "@/components/profile-library/use-profile-removal";
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
+import { forkDraft } from "@/lib/profile-creation";
 import {
   getSelectedStepIndex,
   getTextFieldLock,
@@ -37,6 +38,7 @@ interface ProfileEditorProps {
 export function ProfileEditor({ current }: ProfileEditorProps) {
   const navigate = useNavigate();
   const view = useProfileLibrary();
+  const openDraft = useProfileDraftStore((state) => state.openDraft);
   const completeSave = useProfileDraftStore((state) => state.completeSave);
   const discardChanges = useProfileDraftStore((state) => state.discardChanges);
   const selectStep = useProfileDraftStore((state) => state.selectStep);
@@ -57,14 +59,14 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const boundStepField =
     selectedStep && isStepFieldShown(selectedStep, boundField) ? boundField : "target";
   const library = view.isRead ? view.library : null;
-  const source = library?.recordById(current.source.recordId);
+  const source = current.kind === "edit" ? library?.recordById(current.source.recordId) : undefined;
   const isLoaded = Boolean(source && isLinkedRecord(view.link, source));
   const lockReason = getTextFieldLock(library, current);
   const save = getSaveDecision(library, current);
   const messages = [
     view.error ? { text: view.error.message, tone: "error" } : null,
     ...describeSaveResult(),
-    library?.classOf(current.source.recordId) === "removed"
+    current.kind === "edit" && library?.classOf(current.source.recordId) === "removed"
       ? { text: `${current.source.title} was removed. Save makes a new profile.`, tone: "warning" }
       : null,
     lockReason ? { text: lockReason, tone: "muted" } : null,
@@ -134,6 +136,9 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
 
     if (outcome?.kind === "saved") {
       completeSave(savedFrom, outcome.record);
+      if (save.kind === "create-profile" || save.kind === "create-fork") {
+        useProfileLibraryUiStore.getState().setChip("all");
+      }
       selectRecord(outcome.record.id);
     }
   }
@@ -166,6 +171,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     >
       <EditorHeader
         badges={{
+          kind: current.kind,
           isBundled: Boolean(source?.isDefault),
           differsFromSaved: isLoaded && view.link.status === "differs",
           isLoaded,
@@ -178,6 +184,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         onDiscard={handleDiscard}
         onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
         onSave={handleSave}
+        onSaveAsNew={library ? () => openDraft(forkDraft(current, library)) : undefined}
       />
       <EditorMessageStrip messages={messages} />
 

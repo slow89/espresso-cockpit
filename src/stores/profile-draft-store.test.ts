@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { restoreStoredDraftState, useProfileDraftStore } from "./profile-draft-store";
+import { forkDraft, openNewDraft } from "@/lib/profile-creation";
+import { openEditDraft } from "@/lib/profile-draft";
+import { buildProfileLibrary } from "@/lib/profile-library";
+
+import {
+  restoreStoredDraftState,
+  selectWaitingRecordId,
+  useProfileDraftStore,
+} from "./profile-draft-store";
 
 const storageKey = "espresso-cockpit-profile-draft";
 const profile = {
@@ -10,6 +18,8 @@ const profile = {
   ],
   title: "House",
 };
+const house = { id: "house", profile };
+const library = buildProfileLibrary([house], []);
 const draft = {
   base: profile,
   baseStepKeys: ["s1", "s2"],
@@ -61,6 +71,8 @@ describe("restoring the stored draft", () => {
   });
 
   it.each([
+    ["a New draft with a source", { kind: "new" }],
+    ["a copy without a source", { kind: "fork", source: null }],
     ["the same key twice", { stepKeys: ["s1", "s1"] }],
     ["a key for every Step but one", { stepKeys: ["s1"] }],
     ["base keys that don't match the base Steps", { baseStepKeys: ["s1", "s2", "s3"] }],
@@ -123,8 +135,36 @@ describe("restoring the stored draft", () => {
 });
 
 describe("useProfileDraftStore", () => {
+  it.each([openNewDraft(library), forkDraft(openEditDraft(null, house), library)])(
+    "restores a changed $kind draft without marking any library record for Resume",
+    async (opened) => {
+      const store = useProfileDraftStore.getState();
+
+      store.openDraft(opened);
+      store.setTextField("notes", "Keep this");
+      await useProfileDraftStore.persist.rehydrate();
+
+      const restored = useProfileDraftStore.getState();
+
+      expect(restored.current).toEqual({
+        ...opened,
+        draft: { ...opened.draft, notes: "Keep this" },
+      });
+      expect(selectWaitingRecordId(restored)).toBeNull();
+    },
+  );
+
+  it("marks an edited record for Resume only while it has unsaved changes", () => {
+    const store = useProfileDraftStore.getState();
+
+    store.openDraft(openEditDraft(null, house));
+    expect(selectWaitingRecordId(useProfileDraftStore.getState())).toBeNull();
+    store.setTextField("notes", "Keep this");
+    expect(selectWaitingRecordId(useProfileDraftStore.getState())).toBe("house");
+  });
+
   it("stores the selected Step with the draft", () => {
-    useProfileDraftStore.getState().editRecord({ id: "house", profile });
+    useProfileDraftStore.getState().openDraft(openEditDraft(null, house));
     useProfileDraftStore.getState().selectStep("s2");
 
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as {
@@ -139,7 +179,7 @@ describe("useProfileDraftStore", () => {
   it("stores what each Step remembers with the draft", () => {
     const store = useProfileDraftStore.getState();
 
-    store.editRecord({ id: "house", profile });
+    store.openDraft(openEditDraft(null, house));
     store.editStep("s1", { kind: "pump", pump: "flow" });
 
     const stored = JSON.parse(localStorage.getItem(storageKey) ?? "{}") as {
@@ -157,10 +197,10 @@ describe("useProfileDraftStore", () => {
   it("leaves a draft of another profile alone when an earlier Save finishes", () => {
     const store = useProfileDraftStore.getState();
 
-    store.editRecord({ id: "house", profile });
+    store.openDraft(openEditDraft(null, house));
     const savedFrom = useProfileDraftStore.getState().current!;
 
-    store.editRecord({ id: "turbo", profile: { ...profile, title: "Turbo" } });
+    store.openDraft(openEditDraft(null, { id: "turbo", profile: { ...profile, title: "Turbo" } }));
     const turboDraft = useProfileDraftStore.getState().current;
 
     store.completeSave(savedFrom, { id: "house-v2", profile: { ...profile, notes: "x" } });

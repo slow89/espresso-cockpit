@@ -79,7 +79,7 @@ const profileEditorRoute = createRoute({
       throw redirect({ replace: true, to: "/workflows" });
     }
 
-    if (!preload) {
+    if (!preload && current.source) {
       useProfileLibraryUiStore.getState().selectRecord(current.source.recordId);
     }
   },

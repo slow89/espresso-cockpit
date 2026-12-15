@@ -67,6 +67,8 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     saveMutation,
     actions,
     confirm,
+    conflict,
+    wasMerged,
     blockedReason,
     error,
     isReverting,
@@ -77,6 +79,9 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     error ? { text: error, tone: "error" } : null,
     ...describeSaveResult(),
     blockedReason ? { text: blockedReason, tone: "warning" } : null,
+    wasMerged && !conflict
+      ? { text: "Updated with changes made outside the editor.", tone: "muted" }
+      : null,
     current.kind === "edit" && library?.classOf(current.source.recordId) === "removed"
       ? { text: `${current.source.title} was removed. Save makes a new profile.`, tone: "warning" }
       : null,
@@ -201,7 +206,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
         onSaveAsNew={library ? () => openDraft(forkDraft(current, library)) : undefined}
       />
-      <EditorMessageStrip messages={messages} />
+      <EditorMessageStrip conflict={conflict} messages={messages} />
 
       <div className="grid min-h-0 flex-1 grid-cols-[236px_minmax(0,1fr)]">
         <StepList

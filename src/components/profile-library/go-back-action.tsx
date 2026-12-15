@@ -1,7 +1,6 @@
 import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 
-import { Button } from "@/components/ui/button";
 import { openEditDraft, type ProfileDraft } from "@/lib/profile-draft";
 import { formatHistoryDay, versionBlocker } from "@/lib/profile-history";
 import { getCreatedAtMs, isLinkedRecord } from "@/lib/profile-library";
@@ -21,6 +20,7 @@ import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { actionButtonClassName } from "./action-button";
 import { DiscardConfirmDialog } from "./discard-confirm-dialog";
+import { LibraryWriteButton } from "./library-write-button";
 import type { ProfileLibraryView } from "./use-profile-library";
 import { useProfileWorkflow } from "./use-profile-workflow";
 
@@ -136,7 +136,7 @@ export function GoBackAction({ view, current, target, collisionDraft }: GoBackPr
   const linked = blocker?.link;
   return (
     <>
-      <Button
+      <LibraryWriteButton
         className={actionButtonClassName}
         disabled={pending || Boolean(reason)}
         onClick={goBack}
@@ -144,7 +144,7 @@ export function GoBackAction({ view, current, target, collisionDraft }: GoBackPr
         type="button"
       >
         {label()}
-      </Button>
+      </LibraryWriteButton>
       {reason && blocker?.kind !== "clash" ? (
         <p className="font-mono text-[0.72rem] leading-4 text-highlight">{reason}</p>
       ) : null}

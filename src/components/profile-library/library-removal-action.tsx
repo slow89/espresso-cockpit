@@ -10,6 +10,7 @@ import type { ProfileRecord } from "@/rest/types";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
 import { actionButtonClassName } from "./action-button";
+import { LibraryWriteButton } from "./library-write-button";
 import { useProfileRemoval } from "./use-profile-removal";
 
 interface RemoveMenuProps {
@@ -56,7 +57,7 @@ export function RestoreAction({ library, record, removed, onDone }: RestoreActio
 
   return (
     <>
-      <Button
+      <LibraryWriteButton
         className={actionButtonClassName}
         disabled={
           change.isPending || Boolean(holder || retired) || library.classOf(record.id) === "visible"
@@ -69,7 +70,7 @@ export function RestoreAction({ library, record, removed, onDone }: RestoreActio
         type="button"
       >
         <Undo2 aria-hidden className="size-4" /> {removed ? "Restore this version" : "Restore"}
-      </Button>
+      </LibraryWriteButton>
       {retired ? (
         <>
           <p className="font-mono text-[0.72rem] leading-4 text-highlight">{retired.reason}</p>
@@ -128,7 +129,7 @@ function RemoveMenu({ library, record, isLoaded }: RemoveMenuProps) {
         <Ellipsis aria-hidden className="size-5" />
       </Button>
       {open ? (
-        <Button
+        <LibraryWriteButton
           className="absolute right-full top-0 z-10 mr-1 h-10 rounded-[4px] border-border bg-panel-strong px-4 text-destructive shadow-panel"
           onClick={() => {
             setOpen(false);
@@ -139,7 +140,7 @@ function RemoveMenu({ library, record, isLoaded }: RemoveMenuProps) {
         >
           <Icon aria-hidden className="size-4" />
           {record.isDefault ? "Hide" : "Delete"}
-        </Button>
+        </LibraryWriteButton>
       ) : null}
     </div>
   );

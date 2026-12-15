@@ -1326,6 +1326,18 @@ export const gatewayScenarios = {
     }),
     steps: [startShot],
   }),
+  "workflows-legacy": buildScenario({
+    defaultRoute: "/workflows",
+    expectedCheckpoints: ["workflows-legacy", "shot-started"],
+    faults: [],
+    scenarioId: "workflows-legacy",
+    state: buildBaseState({
+      bridgeInfo: { version: "0.7.11" },
+      bundledManifest: buildManifest(buildHistoryRecords(), ["rao.json"]),
+      profiles: buildHistoryRecords(),
+    }),
+    steps: [startShot],
+  }),
   "workflows-library": buildScenario({
     defaultRoute: "/workflows",
     expectedCheckpoints: ["workflows-library"],

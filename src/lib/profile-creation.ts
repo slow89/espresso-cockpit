@@ -55,5 +55,6 @@ export function forkDraft(current: ProfileDraft, library: ProfileLibrary): Profi
     base: { ...current.base, title },
     draft: { ...current.draft, title },
     kind: "fork",
+    workflowOnly: false,
   };
 }

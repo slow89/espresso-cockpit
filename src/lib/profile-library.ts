@@ -354,6 +354,17 @@ export function linkActiveProfile(
   return { record, status: runsTheSame(record.profile, loaded) ? "saved" : "differs" };
 }
 
+export function removedLoadedRecord(
+  library: ProfileLibrary,
+  link: ActiveProfileLink,
+  loaded: WorkflowProfile | undefined,
+) {
+  const title = normalizeTitle(loaded?.title);
+  return link.status === "not-saved" && title
+    ? library.removed.find((record) => normalizeTitle(record.profile.title) === title)
+    : undefined;
+}
+
 export function isLinkedRecord(link: ActiveProfileLink, record: ProfileRecord) {
   return link.record?.id === record.id;
 }
@@ -393,6 +404,18 @@ export function canonicalize(value: unknown): unknown {
       .filter(([, entry]) => entry != null)
       .sort(([left], [right]) => (left < right ? -1 : 1))
       .map(([key, entry]) => [key, canonicalize(entry)]),
+  );
+}
+
+export function sameProfile(left: WorkflowProfile, right: WorkflowProfile) {
+  return JSON.stringify(canonicalize(left)) === JSON.stringify(canonicalize(right));
+}
+
+export function hasWorkingChanges(link: ActiveProfileLink, loaded: WorkflowProfile | undefined) {
+  return (
+    link.status === "differs" ||
+    link.status === "not-saved" ||
+    Boolean(link.record && loaded && !sameProfile(link.record.profile, loaded))
   );
 }
 
@@ -447,6 +470,15 @@ export function getUseAction({
     return { kind: "loaded" };
   }
 
+  return getWorkflowAction(link, loaded, machine, true);
+}
+
+export function getWorkflowAction(
+  link: ActiveProfileLink,
+  loaded: WorkflowProfile | undefined,
+  machine: MachineReading,
+  replaces: boolean,
+): Exclude<UseAction, { kind: "loaded" }> {
   if (!readingsFreeForWorkflowWrites.has(machine)) {
     return { kind: "blocked", reason: WORKFLOW_BUSY_REASON };
   }
@@ -455,7 +487,7 @@ export function getUseAction({
     return { kind: "blocked", reason: WORKFLOW_UNREAD_REASON };
   }
 
-  if (link.status === "differs" || link.status === "not-saved") {
+  if (replaces && hasWorkingChanges(link, loaded)) {
     return {
       kind: "confirm",
       message: `${getProfileTitle(loaded)} has unsaved changes. Loading another profile discards them.`,

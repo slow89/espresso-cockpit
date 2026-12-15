@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Toaster } from "sonner";
 
+import { DiscardConfirmDialog } from "@/components/profile-library/discard-confirm-dialog";
 import { useProfileRemoval } from "@/components/profile-library/use-profile-removal";
 import { useProfileLibrary } from "@/components/profile-library/use-profile-library";
 import { forkDraft } from "@/lib/profile-creation";
@@ -11,17 +12,17 @@ import {
   hasUnsavedChanges,
   type ProfileDraft,
 } from "@/lib/profile-draft";
-import { isLinkedRecord } from "@/lib/profile-library";
-import { describeCollision, getSaveDecision } from "@/lib/profile-save";
+import { describeCollision } from "@/lib/profile-save";
 import type { ProfileFieldKey } from "@/lib/profile-settings";
 import { isStepFieldShown, type StepFieldKey } from "@/lib/profile-step";
 import { restoreBlocker } from "@/lib/profile-titles";
 import { PROFILE_EDITOR_TOASTER_ID } from "@/lib/toast";
 import { getProfileTitle } from "@/lib/workflow-utils";
-import { useBridgeSettingsQuery, useSaveProfileMutation } from "@/rest/queries";
+import { useBridgeSettingsQuery } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
+import { useDialIn } from "./use-dial-in";
 import { EditorHeader } from "./editor-header";
 import { EditorRuler } from "./editor-ruler";
 import { EditorMessageStrip, type EditorMessage } from "./editor-message-strip";
@@ -41,14 +42,11 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const navigate = useNavigate();
   const view = useProfileLibrary();
   const openDraft = useProfileDraftStore((state) => state.openDraft);
-  const completeSave = useProfileDraftStore((state) => state.completeSave);
-  const discardChanges = useProfileDraftStore((state) => state.discardChanges);
   const selectStep = useProfileDraftStore((state) => state.selectStep);
   const setStepName = useProfileDraftStore((state) => state.setStepName);
   const setTextField = useProfileDraftStore((state) => state.setTextField);
   const selectRecord = useProfileLibraryUiStore((state) => state.selectRecord);
   const removal = useProfileRemoval(view.library);
-  const saveMutation = useSaveProfileMutation();
   const { data: bridgeSettings } = useBridgeSettingsQuery();
   // Temporary interaction state: what the panel shows, which value the ruler is bound to on a Step
   // and in Profile settings, and what the text sheet is open on.
@@ -61,13 +59,23 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
   const boundStepField =
     selectedStep && isStepFieldShown(selectedStep, boundField) ? boundField : "target";
   const library = view.isRead ? view.library : null;
-  const source = current.kind === "edit" ? library?.recordById(current.source.recordId) : undefined;
-  const isLoaded = Boolean(source && isLinkedRecord(view.link, source));
+  const {
+    source,
+    isLoaded,
+    save,
+    saveMutation,
+    actions,
+    confirm,
+    blockedReason,
+    error,
+    isReverting,
+  } = useDialIn(current, view);
   const lockReason = getTextFieldLock(library, current);
-  const save = getSaveDecision(library, current);
   const messages = [
     view.error ? { text: view.error.message, tone: "error" } : null,
+    error ? { text: error, tone: "error" } : null,
     ...describeSaveResult(),
+    blockedReason ? { text: blockedReason, tone: "warning" } : null,
     current.kind === "edit" && library?.classOf(current.source.recordId) === "removed"
       ? { text: `${current.source.title} was removed. Save makes a new profile.`, tone: "warning" }
       : null,
@@ -141,32 +149,6 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     void navigate({ to: "/workflows" });
   }
 
-  async function handleSave() {
-    if (save.kind === "blocked" || !library) {
-      return;
-    }
-
-    // Awaited rather than given to `mutate` callbacks, which don't run if the operator leaves the
-    // editor before the Bridge answers. A failure is shown from the mutation's `error`.
-    const savedFrom = current;
-    const outcome = await saveMutation
-      .mutateAsync({ decision: save, library, savedFrom: savedFrom.draft })
-      .catch(() => null);
-
-    if (outcome?.kind === "saved") {
-      completeSave(savedFrom, outcome.record);
-      if (save.kind === "create-profile" || save.kind === "create-fork") {
-        useProfileLibraryUiStore.getState().setChip("all");
-      }
-      selectRecord(outcome.record.id);
-    }
-  }
-
-  function handleDiscard() {
-    saveMutation.reset();
-    discardChanges();
-  }
-
   function handleSheetDone(text: string) {
     if (sheet?.kind === "profile") {
       setTextField(sheet.field, text);
@@ -187,6 +169,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
     <div
       className="fixed inset-x-0 top-0 z-40 flex h-[var(--app-viewport-height)] flex-col bg-shell"
       data-testid="profile-editor"
+      inert={isReverting}
     >
       <EditorHeader
         badges={{
@@ -197,12 +180,9 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
           isUnsaved: hasUnsavedChanges(current),
         }}
         draft={current.draft}
-        isSaving={saveMutation.isPending}
-        isSaveDisabled={save.kind === "blocked" || saveMutation.isPending}
+        actions={actions}
         isTitleLocked={Boolean(lockReason)}
-        onDiscard={handleDiscard}
         onEditTitle={() => setSheet({ field: "title", kind: "profile" })}
-        onSave={handleSave}
         onSaveAsNew={library ? () => openDraft(forkDraft(current, library)) : undefined}
       />
       <EditorMessageStrip messages={messages} />
@@ -256,6 +236,7 @@ export function ProfileEditor({ current }: ProfileEditorProps) {
         toastOptions={{ unstyled: true }}
       />
 
+      {confirm ? <DiscardConfirmDialog {...confirm} confirmLabel="Discard and load" /> : null}
       {sheet ? (
         <EditorTextSheet
           current={current}

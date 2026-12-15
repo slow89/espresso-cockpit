@@ -42,12 +42,14 @@ export const useProfileLibraryUiStore = create<ProfileLibraryUiState>((set) => (
   segment: "library",
   selectedRecordId: null,
   closeHistory: (recordId) =>
-    set((state) => ({ history: null, selectedRecordId: recordId ?? state.selectedRecordId })),
+    set(
+      recordId ? { history: null, selectedRecordId: recordId, removedId: null } : { history: null },
+    ),
   openHistory: (recordId, selectedId = recordId) =>
     set({ history: { changeView: "this-save", recordId, selectedId } }),
   selectHistoryEntry: (selectedId) =>
     set((state) => (state.history ? { history: { ...state.history, selectedId } } : {})),
-  selectRecord: (selectedRecordId) => set({ selectedRecordId, removedId: null }),
+  selectRecord: (selectedRecordId) => set({ selectedRecordId, removedId: null, history: null }),
   setChangeView: (changeView) =>
     set((state) => (state.history ? { history: { ...state.history, changeView } } : {})),
   setChip: (chip) => set({ chip }),

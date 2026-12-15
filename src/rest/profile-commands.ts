@@ -63,7 +63,7 @@ export async function saveProfile(
 }
 
 /** Retried once. Nothing repairs a failed hide automatically. */
-async function hideWithOneRetry(client: BridgeClient, id: string) {
+export async function hideWithOneRetry(client: BridgeClient, id: string) {
   const hide = () =>
     client.setProfileVisibility(id, "hidden").then(
       () => true,

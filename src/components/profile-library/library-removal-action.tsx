@@ -2,6 +2,7 @@ import { Ellipsis, EyeOff, Trash2, Undo2 } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { versionBlocker } from "@/lib/profile-history";
 import type { ProfileLibrary } from "@/lib/profile-library";
 import { restoreBlocker } from "@/lib/profile-titles";
 import { getProfileTitle } from "@/lib/workflow-utils";
@@ -36,36 +37,59 @@ export function LibraryRemovalAction({
 
 interface RestoreActionProps extends Pick<LibraryRemovalActionProps, "library" | "record"> {
   onDone?: () => void;
+  removed?: ProfileRecord;
 }
 
-export function RestoreAction({ library, record, onDone }: RestoreActionProps) {
+export function RestoreAction({ library, record, removed, onDone }: RestoreActionProps) {
   const change = useProfileRemoval(library);
-  const holder = restoreBlocker(library, record);
+  const blocker = removed ? versionBlocker(library, removed, record) : null;
+  const retired = blocker?.kind === "retired" ? blocker : null;
+  const replacement = retired?.link;
+  const holder = retired ? null : restoreBlocker(library, record);
+
+  function openProfile(id: string) {
+    const ui = useProfileLibraryUiStore.getState();
+    ui.setChip("all");
+    ui.selectRecord(id);
+    onDone?.();
+  }
+
   return (
     <>
       <Button
         className={actionButtonClassName}
-        disabled={change.isPending || Boolean(holder)}
+        disabled={
+          change.isPending || Boolean(holder || retired) || library.classOf(record.id) === "visible"
+        }
         onClick={() => {
-          change.mutate({ action: "restore", record });
+          change.mutate({ action: "restore", record, removed });
           onDone?.();
         }}
         size="sm"
         type="button"
       >
-        <Undo2 aria-hidden className="size-4" /> Restore
+        <Undo2 aria-hidden className="size-4" /> {removed ? "Restore this version" : "Restore"}
       </Button>
+      {retired ? (
+        <>
+          <p className="font-mono text-[0.72rem] leading-4 text-highlight">{retired.reason}</p>
+          {replacement ? (
+            <button
+              type="button"
+              className="min-h-10 text-left font-mono text-[0.74rem] text-highlight underline"
+              onClick={() => openProfile(replacement.id)}
+            >
+              {retired.label}
+            </button>
+          ) : null}
+        </>
+      ) : null}
       {holder ? (
         <p className="min-w-0 break-words font-mono text-[0.72rem] leading-4 text-highlight">
           Another profile is titled{" "}
           <button
             className="h-9 min-w-9 max-w-full truncate align-middle font-semibold underline underline-offset-2"
-            onClick={() => {
-              const ui = useProfileLibraryUiStore.getState();
-              ui.setChip("all");
-              ui.selectRecord(holder.id);
-              onDone?.();
-            }}
+            onClick={() => openProfile(holder.id)}
             type="button"
           >
             {getProfileTitle(holder.profile)}

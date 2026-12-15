@@ -80,6 +80,8 @@ type StoredProfileDraftState = Pick<ProfileDraftState, "current" | "isDroppedDra
 
 interface ProfileDraftState {
   current: ProfileDraft | null;
+  /** The merge note only belongs to this base and isn't persisted. */
+  mergedBase?: ProfileDraft["base"];
   /** A stored draft this build couldn't read was dropped, and the operator hasn't been told yet. */
   isDroppedDraftNoticePending: boolean;
   addStepAfter: (stepKey: string) => void;
@@ -161,7 +163,7 @@ export const useProfileDraftStore = create<ProfileDraftState>()(
         editStep: (stepKey, edit) => update((current) => editStep(current, stepKey, edit)),
         moveDivider: (by) => update((current) => moveDivider(current, by)),
         moveStep: (stepKey, by) => update((current) => moveStep(current, stepKey, by)),
-        openDraft: (next) => set({ current: next }),
+        openDraft: (next) => set({ current: next, mergedBase: undefined }),
         restoreDeletedStep: (deletion) => {
           const current = get().current;
           const restored = current && restoreDeletedStep(current, deletion);

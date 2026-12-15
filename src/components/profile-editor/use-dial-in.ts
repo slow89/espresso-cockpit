@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import type { ProfileLibraryView } from "@/components/profile-library/use-profile-library";
 import { useProfileWorkflow } from "@/components/profile-library/use-profile-workflow";
 import {
@@ -9,6 +11,7 @@ import {
 } from "@/lib/profile-draft";
 import { findBlockingProblem } from "@/lib/profile-flags";
 import { hasWorkingChanges, removedLoadedRecord } from "@/lib/profile-library";
+import { reconcileDraft } from "@/lib/profile-reconciliation";
 import { getSaveDecision } from "@/lib/profile-save";
 import { useSaveProfileMutation } from "@/rest/queries";
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
@@ -36,11 +39,30 @@ export function useDialIn(current: ProfileDraft, view: ProfileLibraryView) {
   } = useProfileWorkflow(view, { replaces: !isLoaded });
   const saveMutation = useSaveProfileMutation();
   const save = getSaveDecision(library, current);
-  const pending = workflow.isPending || saveMutation.isPending;
+  const writing = workflow.isPending || saveMutation.isPending;
+  // Our own Save and trial update the query caches before they rebase the draft.
+  const change = writing ? null : reconcileDraft(current, view);
+  const pending = writing || change !== null;
+  const wasMerged = useProfileDraftStore((state) => state.mergedBase === current.base);
+
+  // Only automatic updates cross from the query cache to the persisted draft. A newer edit wins.
+  useEffect(() => {
+    if (
+      !change ||
+      change.kind === "conflict" ||
+      useProfileDraftStore.getState().current !== current
+    )
+      return;
+    useProfileDraftStore.setState({
+      current: change.next,
+      mergedBase: change.kind === "merged" ? change.next.base : undefined,
+    });
+  }, [change, current]);
 
   async function run(intent: Intent) {
     const shouldLoad = isLoaded || intent !== "save";
     if (pending || !library || (shouldLoad && blockedReason)) return;
+    if (useProfileDraftStore.getState().current !== current) return;
 
     workflow.reset();
     if (intent === "trial") {
@@ -98,13 +120,18 @@ export function useDialIn(current: ProfileDraft, view: ProfileLibraryView) {
     isLoaded,
     save,
     saveMutation,
+    conflict: change?.kind === "conflict" ? change : null,
+    wasMerged,
     blockedReason,
     error:
       workflow.error &&
       (workflow.variables?.kind === "after-save"
         ? "Saved, but the profile wasn't loaded. " + workflow.error.message
         : workflow.error.message),
-    confirm,
+    confirm:
+      confirm && change?.kind === "conflict"
+        ? { ...confirm, blockedReason: "Resolve the changes in the editor first." }
+        : confirm,
     isReverting: workflow.isPending && workflow.variables.kind === "revert",
     actions: {
       isSaving: pending,

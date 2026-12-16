@@ -14,8 +14,6 @@ on:
 jobs:
   full-browser-suite:
     runs-on: ubuntu-24.04 # Playwright 1.58 cannot install Chromium on ubuntu-26.04 (ubuntu-latest)
-    env:
-      PLAYWRIGHT_REAL_GATEWAY_URL: ${{ secrets.REAL_GATEWAY_URL }}
 
     steps:
       - name: Checkout code
@@ -42,8 +40,13 @@ jobs:
         run: pnpm test:browser:full
 
       - name: Run optional real-gateway smoke
-        if: github.event_name == 'workflow_dispatch' && inputs.run_real_gateway && env.PLAYWRIGHT_REAL_GATEWAY_URL != ''
-        run: pnpm test:browser:real
+        if: github.event_name == 'workflow_dispatch' && inputs.run_real_gateway
+        env:
+          PLAYWRIGHT_REAL_GATEWAY_URL: ${{ secrets.REAL_GATEWAY_URL }}
+        run: |
+          if [[ -n "$PLAYWRIGHT_REAL_GATEWAY_URL" ]]; then
+            pnpm test:browser:real
+          fi
 
       - name: Upload browser failure artifacts
         if: failure()

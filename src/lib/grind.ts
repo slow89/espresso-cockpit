@@ -9,3 +9,7 @@ export function parseGrind(text: string) {
   }
   return Number(input).toFixed(1);
 }
+
+export function grindLabel(value?: string | null) {
+  return parseGrind(value ?? "") ?? (value?.trim() || "Unknown");
+}

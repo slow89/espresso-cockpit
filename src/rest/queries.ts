@@ -200,6 +200,24 @@ export function useVisualizerSettingsQuery() {
   return useQuery(visualizerSettingsQueryOptions(gatewayOrigin));
 }
 
+export function useRefreshWorkflowMutation() {
+  const client = useQueryClient();
+  const origin = useGatewayOrigin();
+  return useMutation({
+    networkMode: "always",
+    mutationFn: () =>
+      getClient(origin).getWorkflow({
+        cache: "no-store",
+        signal: AbortSignal.timeout(5000),
+      }),
+    onSuccess: async (workflow) => {
+      const queryKey = bridgeQueryKeys.workflow(origin);
+      await client.cancelQueries({ queryKey });
+      client.setQueryData(queryKey, workflow);
+    },
+  });
+}
+
 export function useUpdateWorkflowMutation() {
   const client = useQueryClient();
   const gatewayOrigin = useGatewayOrigin();

@@ -41,12 +41,31 @@ it("normalizes manual entries without sending a bag, machine or grinder command"
 it.each([405, 200])(
   "reports an unavailable or ignored grind write with status %i",
   async (status) => {
-    const { field } = await setup(
-      Response.json({ context: { grinderSetting: "2.3" } }, { status }),
-    );
+    const { field, fetch } = await setup(Response.json({ context: { grinderSetting: "2.3" } }));
+    fetch.mockResolvedValueOnce(Response.json({ context: { grinderSetting: "2.3" } }, { status }));
     fireEvent.click(screen.getByRole("button", { name: "Increase grind" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Grind unverified");
     expect(field).toHaveValue("2.3");
     expect(field).toBeEnabled();
+  },
+);
+
+it("keeps a manual entry when the write fails", async () => {
+  const { field } = await setup(Response.json({}, { status: 503 }));
+  fireEvent.change(field, { target: { value: "3.4" } });
+  fireEvent.blur(field);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Grind unverified");
+  expect(field).toHaveValue("3.4");
+  expect(field).toBeEnabled();
+});
+
+it.each(["", "0.0", "fine"])(
+  "does not decrement a newly read value of %j",
+  async (grinderSetting) => {
+    const { field, fetch } = await setup(Response.json({ context: { grinderSetting } }));
+    fireEvent.click(screen.getByRole("button", { name: "Decrease grind" }));
+    await waitFor(() => expect(field).toHaveValue(grinderSetting));
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[1][1]).toMatchObject({ cache: "no-store" });
   },
 );

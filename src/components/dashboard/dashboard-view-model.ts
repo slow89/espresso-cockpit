@@ -1,3 +1,4 @@
+import { useShotBags } from "@/rest/shot-bags";
 import type { DashboardPrepStatus } from "@/lib/dashboard-utils";
 import {
   getPostShotActualRatio,
@@ -409,6 +410,7 @@ export function getDashboardActiveRecipe(workflow: WorkflowRecord | null | undef
 export function useDashboardPostShotSummaryModel() {
   const summary = useDashboardUiStore((state) => state.postShotSummary);
   const dismissPostShotSummary = useDashboardUiStore((state) => state.dismissPostShotSummary);
+  const bags = useShotBags();
   const latestShotQuery = useLatestShotQuery({
     enabled: summary != null,
     refetchInterval: summary == null ? false : 1_000,
@@ -423,14 +425,19 @@ export function useDashboardPostShotSummaryModel() {
   const actualRatio = getPostShotActualRatio(summary);
   const targetDose = summary.workflow.targetDoseWeight;
   const targetYield = summary.workflow.targetYield;
-  const historyShotId = getPostShotHistoryShotId(summary, latestShotQuery.data);
+  const extractionId = summary.telemetry.at(-1)?.extractionId;
+  const view = extractionId ? bags?.views.get(extractionId) : undefined;
+  const historyShotId = extractionId
+    ? (view?.shotId ??
+      (latestShotQuery.data?.extractionId === extractionId ? latestShotQuery.data.id : null))
+    : getPostShotHistoryShotId(summary, latestShotQuery.data);
   const title = summary.workflow.profileTitle ?? summary.workflow.name ?? "Shot complete";
   const targetRatio =
     targetDose != null && targetYield != null && targetDose > 0 ? targetYield / targetDose : null;
 
   return {
     historyShotId,
-    persistedShot: historyShotId ? latestShotQuery.data : null,
+    shotBag: view && bags ? { view, library: bags.library, origin: bags.origin } : undefined,
     onDismiss: dismissPostShotSummary,
     summary,
     ratioValue: actualRatio == null ? "--" : `1:${actualRatio.toFixed(1)}`,

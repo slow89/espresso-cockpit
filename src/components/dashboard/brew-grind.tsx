@@ -1,7 +1,11 @@
 import { Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import { RecipeControlButton } from "@/components/recipe/recipe-controls";
-import { useUpdateWorkflowMutation, useWorkflowQuery } from "@/rest/queries";
+import {
+  useRefreshWorkflowMutation,
+  useUpdateWorkflowMutation,
+  useWorkflowQuery,
+} from "@/rest/queries";
 
 import { parseGrind } from "@/lib/grind";
 
@@ -11,12 +15,13 @@ interface BrewGrindProps {
 
 export function BrewGrind({ disabled }: BrewGrindProps) {
   const workflow = useWorkflowQuery();
+  const refresh = useRefreshWorkflowMutation();
   const update = useUpdateWorkflowMutation();
   const [draft, setDraft] = useState<string>();
   const stored = workflow.data?.context?.grinderSetting ?? "";
   const value = draft ?? parseGrind(stored) ?? stored;
   const setting = parseGrind(value);
-  const locked = disabled || update.isPending || !workflow.data;
+  const locked = disabled || refresh.isPending || update.isPending || !workflow.data;
   const failed =
     update.isError ||
     (update.isSuccess &&
@@ -25,8 +30,27 @@ export function BrewGrind({ disabled }: BrewGrindProps) {
 
   function save(next: string | null | undefined) {
     if (locked || next === undefined) return;
-    setDraft(undefined);
-    if (next !== (stored || null)) update.mutate({ context: { grinderSetting: next } });
+    refresh.reset();
+    update.mutate(
+      { context: { grinderSetting: next } },
+      {
+        onSuccess: (saved) => {
+          if ((saved.context?.grinderSetting ?? null) === next) setDraft(undefined);
+        },
+      },
+    );
+  }
+
+  function step(direction: -1 | 1) {
+    if (locked) return;
+    update.reset();
+    refresh.mutate(undefined, {
+      onSuccess: (latest) => {
+        const base = parseGrind(draft ?? latest.context?.grinderSetting ?? "");
+        if (!base || (direction === -1 && Number(base) === 0)) return;
+        save((Number(base) + direction / 10).toFixed(1));
+      },
+    });
   }
 
   return (
@@ -38,7 +62,7 @@ export function BrewGrind({ disabled }: BrewGrindProps) {
         ariaLabel="Decrease grind"
         className="size-10"
         disabled={locked || !setting || Number(setting) === 0}
-        onClick={() => save((Number(setting) - 0.1).toFixed(1))}
+        onClick={() => step(-1)}
       >
         <Minus className="size-4" />
       </RecipeControlButton>
@@ -68,13 +92,17 @@ export function BrewGrind({ disabled }: BrewGrindProps) {
         ariaLabel="Increase grind"
         className="size-10"
         disabled={locked || !setting}
-        onClick={() => save((Number(setting) + 0.1).toFixed(1))}
+        onClick={() => step(1)}
       >
         <Plus className="size-4" />
       </RecipeControlButton>
-      {setting === undefined || failed || workflow.isError ? (
+      {setting === undefined || refresh.isError || failed || workflow.isError ? (
         <p role="alert" className="text-xs text-status-warning-foreground">
-          {setting === undefined ? "Use one decimal place" : "Grind unverified"}
+          {setting === undefined
+            ? "Use one decimal place"
+            : refresh.isError
+              ? "Can't read grind. Nothing saved."
+              : "Grind unverified"}
         </p>
       ) : null}
     </div>

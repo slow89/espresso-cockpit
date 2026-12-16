@@ -2,14 +2,21 @@ import { createHash } from "node:crypto";
 import http from "node:http";
 import { URL } from "node:url";
 
+import { z } from "zod";
 import { WebSocketServer, type WebSocket } from "ws";
 
+import { activationSchema } from "../../src/lib/bags";
+import { shotBagChange } from "../../src/lib/shot-bags";
+import { isVisualizerEnabled } from "../../src/lib/visualizer";
+import { FakeBagBridge } from "./bags";
+import { ShotMatches } from "./shot-matches";
+import { fixtureFile } from "./shot-fixture";
+import { ShotVisualizer, modeSchema } from "./shot-visualizer";
 import {
   machineStateChangeSchema,
   profileRecordSchema,
   type MachineStateChange,
   type ProfileRecord,
-  type ShotMeasurement,
 } from "../../src/rest/types";
 import {
   defaultGatewayScenarioId,
@@ -39,12 +46,60 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
 };
 
 const runtime = createScenarioRuntime(defaultGatewayScenarioId);
+const directory = getFlagValue("--shot-fixture") ?? undefined;
+const uploadEligibility = z.object({
+  AutoUpload: z.boolean(),
+  LengthThreshold: z.number().nonnegative().nullable(),
+  hasUsername: z.boolean(),
+  hasPassword: z.boolean(),
+});
+const store = directory
+  ? fixtureFile<{
+      eligibility: z.infer<typeof uploadEligibility>;
+      shots: GatewayScenarioState["shots"];
+      shotDetails: GatewayScenarioState["shotDetails"];
+      bags: ReturnType<FakeBagBridge["recordsForRestart"]>;
+      matches: ReturnType<ShotMatches["records"]>;
+    }>(directory, "bridge")
+  : undefined;
+const saved = store?.read();
+if (saved) {
+  const eligibility = uploadEligibility.safeParse(saved.eligibility).data;
+  const settings = runtime.state.visualizerSettings;
+  settings.AutoUpload = eligibility?.AutoUpload ?? false;
+  settings.LengthThreshold = eligibility?.LengthThreshold ?? null;
+  if (!eligibility?.hasUsername) settings.Username = "";
+  if (!eligibility?.hasPassword) settings.Password = "";
+  runtime.state.shots = saved.shots;
+  runtime.state.shotDetails = saved.shotDetails;
+}
+let bags = new FakeBagBridge(saved?.bags);
+const visualizer = new ShotVisualizer(directory);
+const createMatches = (records?: ReturnType<ShotMatches["records"]>) =>
+  new ShotMatches((id) => bags.recordAssignment(id), visualizer, store && checkpoint, records);
+let matches = createMatches(saved?.matches);
+
+function checkpoint() {
+  if (!store) return;
+  const { AutoUpload, LengthThreshold, Username, Password } = runtime.state.visualizerSettings;
+  store.write({
+    eligibility: {
+      AutoUpload: AutoUpload === true,
+      LengthThreshold: LengthThreshold ?? null,
+      hasUsername: Boolean(Username?.trim()),
+      hasPassword: Boolean(Password?.trim()),
+    },
+    shots: runtime.state.shots,
+    shotDetails: runtime.state.shotDetails,
+    bags: bags.recordsForRestart(),
+    matches: matches.records(),
+  });
+}
+
 const gatewayPort = Number(getFlagValue("--port") ?? "18080");
 const gatewayHost = getFlagValue("--host") ?? "127.0.0.1";
 let shotSimulationInterval: ReturnType<typeof setInterval> | null = null;
 let shotSimulationStartedAtMs = 0;
-let measurements: ShotMeasurement[] = [];
-const uploads: { id: string; app: { data: { settings: { grinder_setting?: string } } } }[] = [];
 
 const server = http.createServer((request, response) => {
   void handleRequest(request, response).catch((error) => {
@@ -88,8 +143,16 @@ server.on("upgrade", (request, socket, head) => {
   });
 });
 
+if (!directory || !process.argv.includes("--pause-sync"))
+  setInterval(() => {
+    if (!matches.offline && isVisualizerEnabled(runtime.state.visualizerSettings))
+      matches.sync(bags.read(false));
+  }, 500).unref();
+
 server.listen(gatewayPort, gatewayHost, () => {
-  console.log(`[fake-gateway] listening on http://${gatewayHost}:${gatewayPort}`);
+  const address = server.address();
+  if (address && typeof address !== "string")
+    console.log(`[fake-gateway] listening on http://${gatewayHost}:${address.port}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -136,10 +199,134 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (path.startsWith("/__control/bag-images/") && method === "GET") {
+    const bytes = bags.readImage(path.split("/").at(-1)!, Number(url.searchParams.get("expires")));
+    response.writeHead(bytes ? 200 : 404, {
+      ...corsHeaders(),
+      "Content-Type": "image/jpeg",
+      "Cache-Control": "no-store",
+    });
+    response.end(bytes);
+    return;
+  }
+  if (path === "/__control/label-scan" && method === "POST") {
+    const input = await readJsonBody(request);
+    if (
+      typeof input?.image !== "string" ||
+      !input.image.startsWith("data:image/jpeg;base64,") ||
+      typeof input.instructions !== "string"
+    ) {
+      sendJson(response, 200, { error: "Unsupported image" });
+      return;
+    }
+    const front = {
+      roaster: "Cedar Hill",
+      name: "Mistral",
+      variety: "Bourbon",
+      uncertain: ["variety"],
+      country: "Colombia",
+      date: { kind: "best_before", value: "2027-05-01" },
+    };
+    const back = {
+      variety: "Caturra",
+      processing: "Washed",
+      region: "Cauca",
+      tasting_notes: "Apricot, honey",
+      date: { kind: "roasted_on", value: "2026-11-04" },
+    };
+    sendJson(response, 200, input.instructions.startsWith("Read the back") ? back : front);
+    return;
+  }
+  if (path === "/__control/manual-bags" && method === "POST") {
+    const draft = await readJsonBody(request);
+    sendJson(
+      response,
+      200,
+      bags.saveBag(draft, runtime.state.machineSnapshot.state.state === "espresso"),
+    );
+    return;
+  }
+  if (path.startsWith("/__control/manual-bags/") && method === "GET") {
+    sendJson(
+      response,
+      200,
+      bags.readBag(
+        path.split("/").at(-1)!,
+        runtime.state.machineSnapshot.state.state === "espresso",
+      ),
+    );
+    return;
+  }
+  if (path === "/__control/roasters") {
+    if (method === "POST") {
+      const config = (await readJsonBody(request)) as { failNextBag?: boolean; fields?: string[] };
+      if (config.failNextBag !== undefined) bags.library.failNextBag = config.failNextBag;
+      if (config.fields) bags.library.fields = config.fields;
+    }
+    sendJson(response, 200, bags.library.roasters);
+    return;
+  }
+  if (path === "/__control/bags" && method === "GET") {
+    sendJson(response, 200, bags.read(runtime.state.machineSnapshot.state.state === "espresso"));
+    return;
+  }
+  if (path === "/__control/bags" && method === "POST") {
+    const input = activationSchema.parse(await readJsonBody(request));
+    const accepted = bags.activate(input, runtime.state.machineSnapshot.state.state === "espresso");
+    if (accepted) checkpoint();
+    sendJson(response, 200, { accepted });
+    return;
+  }
+  if (path === "/__control/bag-records") {
+    if (method === "POST") {
+      bags.configure((await readJsonBody(request)) ?? {});
+      checkpoint();
+    }
+    sendJson(response, 200, bags.inspect());
+    return;
+  }
+
+  if (path === "/__control/shot-bags") {
+    if (method === "POST") {
+      const command = shotBagChange.safeParse(await readJsonBody(request));
+      const accepted =
+        command.success &&
+        isVisualizerEnabled(runtime.state.visualizerSettings) &&
+        matches.change(command.data, bags.read(false));
+      checkpoint();
+      sendJson(response, 200, { accepted });
+    } else sendJson(response, 200, matches.views(bags.read(false)));
+    return;
+  }
+
+  if (path === "/__control/shot-matches") {
+    if (method === "POST") {
+      const body = await readJsonBody(request);
+      if (body?.holdSave === true) matches.holdSave = true;
+      if (body?.holdSave === false) matches.release();
+      if (body?.edit) {
+        const { visualizerId, bagId } = z
+          .object({ visualizerId: z.uuid(), bagId: z.uuid() })
+          .parse(body.edit);
+        matches.visualizer.edit(visualizerId, bagId, bags.read(false));
+      }
+      if (body?.mode) matches.visualizer.mode = modeSchema.parse(body.mode);
+      if (typeof body?.offline === "boolean") matches.offline = body.offline;
+      if (body?.restart === true) matches = matches.restart();
+      if (isVisualizerEnabled(runtime.state.visualizerSettings)) {
+        const library = bags.read(false);
+        if (body?.event) matches.receive(body.event, library);
+        if (body?.replayResponse) matches.replayResponse(library);
+      }
+      checkpoint();
+    }
+    sendJson(response, 200, matches.inspect());
+    return;
+  }
+
   if (method === "GET" && path === "/__control/state") {
     sendJson(response, 200, {
       activeFaults: runtime.activeFaults,
-      uploads,
       checkpoints: gatewayScenarios[runtime.scenarioId].expectedCheckpoints,
       lastCheckpoint: runtime.lastCheckpoint,
       scenarioId: runtime.scenarioId,
@@ -413,7 +600,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   }
 
   if (method === "GET" && path === "/api/v1/shots") {
-    sendJson(response, 200, runtime.state.shots);
+    sendJson(response, 200, matches.history(runtime.state.shots, bags.read(false)));
     return;
   }
 
@@ -422,7 +609,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
-  if ((method === "GET" || method === "PUT") && path.startsWith("/api/v1/shots/")) {
+  if (method === "GET" && path.startsWith("/api/v1/shots/")) {
     const shotId = decodeURIComponent(path.split("/").at(-1) ?? "");
     const shotDetail = runtime.state.shotDetails[shotId];
 
@@ -433,22 +620,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
       return;
     }
 
-    if (method === "PUT") {
-      const patch = await readJsonBody(request);
-      if (
-        !patch ||
-        ["measurements", "timestamp", "createdAt", "updatedAt"].some((key) => key in patch) ||
-        (patch.id != null && patch.id !== shotId)
-      ) {
-        sendJson(response, 400, { error: "Invalid shot patch" });
-        return;
-      }
-      runtime.state.shotDetails[shotId] = mergeRecord(shotDetail, patch);
-      runtime.state.shots.items = runtime.state.shots.items.map((shot) =>
-        shot.id === shotId ? mergeRecord(shot, patch) : shot,
-      );
-    }
-    sendJson(response, 200, runtime.state.shotDetails[shotId]);
+    sendJson(response, 200, shotDetail);
     return;
   }
 
@@ -544,6 +716,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (method === "POST" && path === "/api/v1/plugins/visualizer.reaplugin/settings") {
     const body = await readJsonBody(request);
     runtime.state.visualizerSettings = mergeRecord(runtime.state.visualizerSettings, body);
+    checkpoint();
     sendJson(response, 200, runtime.state.visualizerSettings);
     return;
   }
@@ -787,7 +960,13 @@ function executionFingerprint(profile: ProfileRecord["profile"]) {
 
 function applyStep(step: GatewayScenario["steps"][number]) {
   if (step.state) {
+    if (
+      step.state.machineSnapshot?.state?.state === "espresso" &&
+      runtime.state.machineSnapshot.state.state !== "espresso"
+    )
+      bags.startShot();
     runtime.state = mergeRuntimeState(runtime.state, step.state);
+    if (step.state.visualizerSettings) checkpoint();
   }
 
   if (step.malformed?.machine) {
@@ -943,7 +1122,7 @@ function getChannelPayload(channel: GatewayStreamChannel) {
   }
 
   if (channel === "machine") {
-    return runtime.state.machineSnapshot;
+    return { ...runtime.state.machineSnapshot, extractionId: matches.extractionId };
   }
 
   if (channel === "scale") {
@@ -1003,7 +1182,6 @@ function createScenarioRuntime(scenarioId: GatewayScenarioId): GatewayRuntimeSta
 }
 
 function loadScenario(scenarioId: GatewayScenarioId) {
-  uploads.length = 0;
   const nextRuntime = createScenarioRuntime(scenarioId);
 
   runtime.activeFaults = nextRuntime.activeFaults;
@@ -1011,15 +1189,23 @@ function loadScenario(scenarioId: GatewayScenarioId) {
   runtime.scenarioId = nextRuntime.scenarioId;
   runtime.state = nextRuntime.state;
   runtime.stepIndex = nextRuntime.stepIndex;
+  visualizer.reset();
+  matches = createMatches();
+  bags = new FakeBagBridge();
+  checkpoint();
   broadcastState(["devices", "display", "machine", "scale", "timeToReady", "water"]);
 }
 
 function applyRequestedMachineState(nextState: MachineStateChange) {
   if (nextState === "espresso") {
+    if (shotSimulationInterval) return;
+    bags.startShot();
+    matches.start(bags.read(true));
     startShotSimulation();
     return;
   }
 
+  matches.save(runtime.state);
   stopShotSimulation();
   runtime.state.machineSnapshot = {
     ...runtime.state.machineSnapshot,
@@ -1046,16 +1232,14 @@ function applyRequestedMachineState(nextState: MachineStateChange) {
 
 function startShotSimulation() {
   stopShotSimulation();
-  measurements = [];
   shotSimulationStartedAtMs = Date.now();
   applyShotSimulationTick(0);
 
   shotSimulationInterval = setInterval(() => {
     const elapsedSeconds = (Date.now() - shotSimulationStartedAtMs) / 1000;
 
-    const duration = runtime.scenarioId === "dashboard-grind" ? 8 : 30;
-    if (elapsedSeconds >= duration) {
-      finishShotSimulation(duration);
+    if (elapsedSeconds >= 30) {
+      finishShotSimulation(30);
       return;
     }
 
@@ -1075,32 +1259,8 @@ function stopShotSimulation() {
 
 function finishShotSimulation(elapsedSeconds: number) {
   applyShotSimulationTick(elapsedSeconds);
+  matches.save(runtime.state);
   stopShotSimulation();
-  const id = `sim-${shotSimulationStartedAtMs}`;
-  const timestamp = new Date(shotSimulationStartedAtMs).toISOString();
-  const workflow = structuredClone(runtime.state.workflow);
-  const summary = { id, timestamp, workflow };
-  runtime.state.shotDetails[id] = { ...summary, measurements };
-  runtime.state.shots.items.unshift(summary);
-  runtime.state.shots.total++;
-  const settings = runtime.state.visualizerSettings;
-  const firstFrame = measurements.find(
-    ({ machine }) =>
-      machine.state.substate === "preinfusion" || machine.state.substate === "pouring",
-  );
-  const uploadDuration = firstFrame
-    ? elapsedSeconds - (Date.parse(firstFrame.machine.timestamp) - shotSimulationStartedAtMs) / 1000
-    : 0;
-  if (
-    settings.AutoUpload &&
-    settings.Username &&
-    settings.Password &&
-    uploadDuration >= (settings.LengthThreshold ?? 5)
-  ) {
-    const grinder_setting = workflow.context?.grinderSetting ?? undefined;
-    uploads.push({ id, app: { data: { settings: { grinder_setting } } } });
-  }
-
   runtime.state.machineSnapshot = {
     ...runtime.state.machineSnapshot,
     flow: 0,
@@ -1157,7 +1317,7 @@ function applyShotSimulationTick(elapsedSeconds: number) {
         weightFlow: substate === "pouring" ? 1.4 : 0,
       }
     : null;
-  measurements.push({ machine: runtime.state.machineSnapshot, scale: runtime.state.scaleSnapshot });
+  matches.record(runtime.state.machineSnapshot, runtime.state.scaleSnapshot);
 }
 
 function summarizeRuntime() {

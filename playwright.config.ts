@@ -51,7 +51,7 @@ export default defineConfig({
           url: `http://${appHost}:${fakeGatewayPort}/__control/state`,
         },
         {
-          command: `VITE_BRIDGE_URL=http://${appHost}:${fakeGatewayPort} pnpm dev --host ${appHost} --port ${appPort}`,
+          command: `VITE_FAKE_BAGS=true VITE_BRIDGE_URL=http://${appHost}:${fakeGatewayPort} pnpm dev --host ${appHost} --port ${appPort}`,
           reuseExistingServer: !isCi,
           stderr: "pipe",
           stdout: "pipe",

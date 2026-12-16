@@ -19,7 +19,6 @@ import {
   visualizerImportResultSchema,
   visualizerPluginSettingsSchema,
   workflowRecordSchema,
-  type ShotRecord,
   type WorkflowProfile,
 } from "@/rest/types";
 
@@ -171,8 +170,8 @@ export function createBridgeClient(baseUrl: string) {
     async getMachineState() {
       return request("/api/v1/machine/state", machineSnapshotSchema);
     },
-    async getWorkflow() {
-      return request("/api/v1/workflow", workflowRecordSchema);
+    async getWorkflow(options?: Pick<RequestInit, "cache" | "signal">) {
+      return request("/api/v1/workflow", workflowRecordSchema, options);
     },
     async updateWorkflow(patch: Record<string, unknown>) {
       return request("/api/v1/workflow", workflowRecordSchema, {
@@ -234,37 +233,6 @@ export function createBridgeClient(baseUrl: string) {
     },
     async getShot(id: string) {
       return request(`/api/v1/shots/${encodeURIComponent(id)}`, shotDetailSchema);
-    },
-    async correctShotGrind(shot: ShotRecord, grinderSetting: string | null) {
-      const { id, timestamp } = shot;
-      if (!id || !timestamp || !Number.isFinite(Date.parse(timestamp))) {
-        throw new BridgeClientError("Shot identity unavailable");
-      }
-
-      const path = `/api/v1/shots/${encodeURIComponent(id)}`;
-      async function verify(expected: string | null) {
-        const saved = await request(path, shotDetailSchema, {
-          cache: "no-store",
-          signal: AbortSignal.timeout(8000),
-        });
-        if (
-          saved.id !== id ||
-          saved.timestamp !== timestamp ||
-          !saved.workflow?.context ||
-          (saved.workflow.context.grinderSetting ?? null) !== expected
-        ) {
-          throw new BridgeClientError("Shot grind could not be verified");
-        }
-        return saved;
-      }
-
-      await verify(shot.workflow?.context?.grinderSetting ?? null);
-      await request(path, shotDetailSchema, {
-        method: "PUT",
-        body: JSON.stringify({ workflow: { context: { grinderSetting } } }),
-        signal: AbortSignal.timeout(8000),
-      });
-      return verify(grinderSetting);
     },
     async requestMachineState(nextState: string) {
       const parsedState = machineStateChangeSchema.parse(nextState);

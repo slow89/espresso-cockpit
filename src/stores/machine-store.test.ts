@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { bridgeQueryKeys, getGatewayOrigin } from "@/rest/queries";
-import { queryClient } from "@/rest/query-client";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
 import { dashboardUiDefaultState, useDashboardUiStore } from "@/stores/dashboard-ui-store";
 import { useScaleStore } from "@/stores/scale-store";
@@ -175,8 +173,6 @@ describe("useMachineStore", () => {
   it("captures a frozen post-shot summary when a meaningful shot ends", async () => {
     await useMachineStore.getState().connectLive();
 
-    const key = bridgeQueryKeys.workflow(getGatewayOrigin());
-    queryClient.setQueryData(key, { context: { grinderSetting: "2.3" } });
     MockWebSocket.instances[0]?.emitOpen();
     MockWebSocket.instances[0]?.emitMessage({
       flow: 0,
@@ -195,7 +191,6 @@ describe("useMachineStore", () => {
       targetPressure: 0,
       timestamp: "2026-03-28T20:00:00.000Z",
     });
-    queryClient.setQueryData(key, { context: { grinderSetting: "2.4" } });
     MockWebSocket.instances[0]?.emitMessage({
       flow: 2.4,
       groupTemperature: 93,
@@ -232,7 +227,6 @@ describe("useMachineStore", () => {
     });
 
     expect(useDashboardUiStore.getState().postShotSummary).toMatchObject({
-      workflow: { grinderSetting: "2.3" },
       endedAt: "2026-03-28T20:00:06.000Z",
       startedAt: "2026-03-28T20:00:00.000Z",
       telemetry: [

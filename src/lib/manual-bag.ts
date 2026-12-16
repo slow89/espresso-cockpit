@@ -12,6 +12,11 @@ export const manualBagSchema = activationSchema.omit({ bagId: true }).extend({
   roaster: name,
   coffee: z.strictObject({
     name,
+    image: z
+      .string()
+      .max(6_000_000)
+      .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/)
+      .optional(),
     variety: detail,
     country: detail,
     processing: detail,

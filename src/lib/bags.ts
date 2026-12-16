@@ -19,6 +19,7 @@ export const bagLibrarySchema = z.discriminatedUnion("status", [
         name: z.string(),
         roaster: z.string(),
         roastDate: z.string().nullable(),
+        imageExpires: z.number().int().positive().optional(),
       }),
     ),
   }),

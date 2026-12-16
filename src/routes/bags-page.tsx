@@ -77,7 +77,14 @@ function BagList({ library, origin }: BagListProps) {
         key={bag.id}
         className="flex min-h-[74px] items-center justify-between gap-2 border-b border-border py-2 md:min-h-[60px] md:py-1"
       >
-        <div className="min-w-0">
+        {bag.imageExpires && (
+          <img
+            className="size-14 shrink-0 rounded-lg object-cover md:size-12"
+            alt={bag.name + " label"}
+            src={origin + "/__control/bag-images/" + bag.id + "?expires=" + bag.imageExpires}
+          />
+        )}
+        <div className="min-w-0 flex-1">
           <h3 className="break-words font-semibold">{bag.name}</h3>
           <p className="mt-1 text-sm text-muted-foreground">
             {bag.roaster} · {bag.roastDate ?? "No roast date"}

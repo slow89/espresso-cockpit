@@ -19,6 +19,7 @@ loadLocalEnvFile(path.join(rootDir, ".env"));
 const tabletGatewayOrigin = getRequiredGatewayOrigin("TABLET_GATEWAY_ORIGIN");
 const deployHost = process.env.SKIN_DEPLOY_HOST ?? getPreferredLanAddress();
 const deployPort = Number(process.env.SKIN_DEPLOY_PORT ?? "9000");
+const bindHost = deployHost === "127.0.0.1" ? deployHost : "0.0.0.0";
 
 async function main() {
   await access(distDir);
@@ -50,7 +51,7 @@ async function main() {
 
   await new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, "0.0.0.0", resolve);
+    server.listen(port, bindHost, resolve);
   });
 
   const archiveUrl = `http://${deployHost}:${port}/${zipName}`;
@@ -343,7 +344,7 @@ async function findAvailablePort(startPort) {
       const probe = createServer();
 
       probe.once("error", () => resolve(false));
-      probe.listen(port, "0.0.0.0", () => {
+      probe.listen(port, bindHost, () => {
         probe.close(() => resolve(true));
       });
     });

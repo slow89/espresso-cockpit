@@ -35,6 +35,26 @@ export class FakeBagBridge {
   private status: BagLibrary["status"] = "ready";
   private shots: (string | null)[] = [];
 
+  recordsForRestart() {
+    return {
+      machine: this.machine,
+      account: this.account,
+      status: this.status,
+      records: this.records,
+      libraries: this.libraries,
+      revision: this.revision,
+      choiceVersion: this.choiceVersion,
+      shots: this.shots,
+    };
+  }
+
+  constructor(saved?: ReturnType<FakeBagBridge["recordsForRestart"]>) {
+    if (!saved) return;
+    Object.assign(this, saved);
+    for (const [account, library] of this.libraries)
+      this.libraries.set(account, Object.assign(new PersonalLibrary([]), library));
+  }
+
   private get scope() {
     return JSON.stringify([this.machine, this.account]);
   }

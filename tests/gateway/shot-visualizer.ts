@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { ShotMeasurement, WorkflowRecord } from "../../src/rest/types";
 import type { SimulatedBagLibrary } from "./bags";
+import { fixtureFile } from "./shot-fixture";
 
 export type PersonalBag = Pick<
   Extract<SimulatedBagLibrary, { status: "ready" }>["bags"][number],
@@ -9,6 +10,7 @@ export type PersonalBag = Pick<
 export type Selection = { machine: string; account: string; bag: PersonalBag };
 export const modeSchema = z.enum([
   "normal",
+  "loseResponse",
   "automatic",
   "correct",
   "unknown",
@@ -62,6 +64,31 @@ export class ShotVisualizer {
   >();
   private canonicalIds = new Map<string, string>();
 
+  private readonly file;
+
+  constructor(directory?: string) {
+    if (!directory) return;
+    this.file = fixtureFile<ReturnType<ShotVisualizer["records"]>>(directory, "visualizer");
+    const records = this.file.read();
+    if (records) {
+      this.requests = records.requests;
+      this.uploads = records.uploads;
+      this.canonicalIds = records.canonicalIds;
+    }
+  }
+
+  private records() {
+    return { requests: this.requests, uploads: this.uploads, canonicalIds: this.canonicalIds };
+  }
+
+  reset() {
+    this.requests.length = 0;
+    this.uploads.clear();
+    this.canonicalIds.clear();
+    this.mode = "normal";
+    this.file?.write(this.records());
+  }
+
   upload(
     shotId: string,
     workflow: WorkflowRecord,
@@ -91,7 +118,15 @@ export class ShotVisualizer {
         : shot.coffee_bag_id
           ? "manual"
           : "empty";
-    this.uploads.set(id, { shotId, shot, origin, selection, scope, revision: 0 });
+    this.uploads.set(id, {
+      shotId,
+      shot,
+      origin,
+      selection,
+      scope: scope && { machine: scope.machine, account: scope.account },
+      revision: 0,
+    });
+    this.file?.write(this.records());
     return { type: "shotUploaded", shotId, visualizerId: id } as const;
   }
 
@@ -125,6 +160,7 @@ export class ShotVisualizer {
     Object.assign(entry.shot, this.bagFields(bag));
     entry.origin = "manual";
     entry.revision++;
+    this.file?.write(this.records());
   }
 
   receipt(id: string) {
@@ -141,6 +177,12 @@ export class ShotVisualizer {
 
   request(input: ShotRequest, correction?: { revision: number; bag: PersonalBag | null }) {
     this.requests.push(input);
+    const result = this.respond(input, correction);
+    this.file?.write(this.records());
+    return result;
+  }
+
+  private respond(input: ShotRequest, correction?: { revision: number; bag: PersonalBag | null }) {
     const entry = this.uploads.get(input.path.slice("/shots/".length));
     if (!entry) return { status: 404 };
     const { shot } = entry;

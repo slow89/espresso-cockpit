@@ -356,3 +356,113 @@ it.each(["ignored", "staleRead", "denied"] as const)(
     expect(matches.inspect().remote[0].coffee_bag_id).toBe(first.id);
   },
 );
+
+it("recovers only the latest correction and reads back a lost success before any retry", () => {
+  const { bridge, matches, select, first, second, brew, assign, current } = corrections();
+  select(first.id);
+  const event = brew()!;
+  const library = bridge.read(false);
+  matches.offline = true;
+  matches.receive(event, library);
+  const stale = current();
+  expect(assign(first.id)).toBe(true);
+  expect(assign(second.id)).toBe(true);
+  expect(assign(first.id, stale)).toBe(false);
+  const intent = current();
+  expect(intent).toMatchObject({ status: "syncing", bagId: second.id });
+  expect(matches.inspect().requests).toEqual([]);
+  const owner = matches.restart();
+  expect(owner.views(library)).toEqual([intent]);
+  owner.visualizer.mode = "loseResponse";
+  owner.offline = false;
+  owner.sync(library);
+  expect(owner.inspect().requests.map((r) => r.method)).toEqual(["GET", "PATCH"]);
+  expect(owner.views(library)[0].status).toBe("syncing");
+  const recovered = owner.restart();
+  recovered.sync(library);
+  recovered.sync(library);
+  recovered.replayResponse(library);
+  expect(recovered.views(library)[0]).toMatchObject({ status: "linked", bagId: second.id });
+  expect(recovered.inspect().remote).toMatchObject([
+    { id: event.visualizerId, coffee_bag_id: second.id },
+  ]);
+  expect(recovered.inspect().requests.map((r) => [r.method, r.path])).toEqual(
+    ["GET", "PATCH", "GET"].map((method) => [method, "/shots/" + event.visualizerId]),
+  );
+});
+
+it("keeps an offline Undo to unassigned across restart, including an explicit null readback", () => {
+  const { bridge, matches, first, brew, assign, undo, current } = corrections();
+  const event = brew()!;
+  const library = bridge.read(false);
+  matches.receive(event, library);
+  expect(assign(first.id)).toBe(true);
+  matches.offline = true;
+  expect(undo()).toBe(true);
+  expect(current()).toMatchObject({ status: "syncing", bagId: null, name: null });
+  const owner = matches.restart();
+  owner.offline = false;
+  owner.sync(library);
+  expect(owner.views(library)[0]).toMatchObject({ status: "unassigned", bagId: null });
+  expect(owner.inspect().remote[0].coffee_bag_id).toBeNull();
+});
+
+it("preserves an intervening manual edit on reconnect and back-sync", () => {
+  const { bridge, matches, first, second, select, brew, assign } = corrections();
+  select(first.id);
+  const event = brew()!;
+  const library = bridge.read(false);
+  matches.receive(event, library);
+  matches.offline = true;
+  expect(assign(second.id)).toBe(true);
+  matches.visualizer.edit(event.visualizerId, first.id, library);
+  const owner = matches.restart();
+  owner.offline = false;
+  owner.sync(library);
+  owner.receive({ ...event, type: "shotBackSynced" }, library);
+  expect(owner.views(library)[0]).toMatchObject({ status: "review", bagId: first.id });
+  expect(owner.inspect().requests.filter((r) => r.method === "PATCH")).toHaveLength(1);
+});
+
+it("ignores the old success when the phone replaces a still unconfirmed assignment", () => {
+  const { bridge, matches, first, second, brew, assign, current } = corrections();
+  const library = bridge.read(false);
+  matches.receive(brew()!, library);
+  matches.visualizer.mode = "loseResponse";
+  expect(assign(first.id)).toBe(true);
+  expect(assign(second.id)).toBe(true);
+  const latest = current();
+  matches.replayResponse(library);
+  expect(current()).toEqual(latest);
+  matches.sync(library);
+  matches.replayResponse(library);
+  expect(current()).toMatchObject({ status: "linked", bagId: second.id });
+  expect(
+    matches
+      .inspect()
+      .requests.filter((r) => r.method === "PATCH")
+      .map((r) => r.body?.shot.coffee_bag_id),
+  ).toEqual([first.id, second.id]);
+});
+
+it("waits for a late ID, ignores the wrong account and never overwrites uncertain origin", () => {
+  const { bridge, matches, first, second, select, brew, assign } = corrections();
+  select(first.id);
+  matches.visualizer.mode = "unknown";
+  const event = brew()!;
+  const library = bridge.read(false);
+  matches.offline = true;
+  matches.receive({ type: event.type, shotId: event.shotId }, library);
+  expect(assign(second.id)).toBe(true);
+  const owner = matches.restart();
+  owner.sync(library);
+  expect(owner.views(library)[0].status).toBe("pending");
+  owner.receive(event, library);
+  owner.offline = false;
+  bridge.configure({ account: "guest" });
+  owner.sync(bridge.read(false));
+  expect(owner.inspect().requests).toEqual([]);
+  owner.sync(library);
+  expect(owner.views(library)[0].status).toBe("review");
+  expect(owner.inspect().requests.map((r) => r.method)).toEqual(["GET"]);
+});

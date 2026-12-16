@@ -42,6 +42,93 @@ test.describe("correct one shot", () => {
     "Phone and tablet pair",
   );
 
+  test("recovers two pending assignments after the phone closes and leaves a remote conflict for review", async ({
+    app,
+    request,
+    browser,
+    page,
+    browserSignals,
+  }, info) => {
+    test.setTimeout(75_000);
+    await app.gotoScenario({ route: "/?dev=true" });
+    const [a, b, c] = (await (await request.get(bridge + "/__control/bags")).json()).bags;
+    await request.post(records, { data: { recentIds: [a.id, b.id, c.id] } });
+    const simulate = async (data: unknown) => {
+      const response = await request.post(control, { data });
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    await brew(page, request);
+    const { phone, errors } = await phoneFor(browser, page);
+    await phone.goto(new URL("/?bags=true", page.url()).href);
+    await phone
+      .getByRole("listitem")
+      .filter({ hasText: "Kayon Mountain" })
+      .getByRole("button", { name: "Make active" })
+      .tap();
+    await expect(phone.getByText("Kayon Mountain is active")).toBeVisible();
+    await expect(page.getByRole("link", { name: /Coffee bags/ })).toContainText("Kayon Mountain");
+    await brew(page, request);
+    const {
+      events: [first, second],
+    } = await inspect(request);
+    await simulate({ offline: true, event: second });
+    await simulate({ event: first });
+    await phone.goto(new URL("/history", page.url()).href);
+    await shots(page);
+    await expect(phone.getByText("Pending sync")).toHaveCount(2);
+    await change(phone).nth(1).tap();
+    await pick(phone, /La Primavera.*2026-11-04/);
+    await expect(change(phone).nth(1)).toContainText("La Primavera");
+    await expect(change(page).nth(1)).toContainText("La Primavera");
+    await expect(phone.getByText("Pending sync").nth(1)).toBeInViewport();
+    await phone.screenshot({ path: info.outputPath("offline-phone.png") });
+    expect(errors).toEqual([]);
+    await phone.close();
+    await simulate({ restart: true });
+    await page.reload();
+    await expect(page.getByText("Pending sync")).toHaveCount(2);
+    await expect(change(page).first()).toContainText("Kayon Mountain");
+    await expect(change(page).nth(1)).toContainText("La Primavera");
+    await page.screenshot({ path: info.outputPath("restarted.png") });
+    expect((await inspect(request)).requests).toEqual([]);
+    await simulate({ mode: "loseResponse", offline: false });
+    await expect(page.getByText("Linked in Visualizer")).toHaveCount(2);
+    await page.screenshot({ path: info.outputPath("recovered.png") });
+    const saved = await simulate({ replayResponse: true });
+    expect(saved.events).toEqual([first, second]);
+    expect(saved.remote).toMatchObject([
+      { id: first.visualizerId, coffee_bag_id: c.id },
+      { id: second.visualizerId, coffee_bag_id: b.id },
+    ]);
+    for (const event of [first, second]) {
+      expect(
+        saved.requests
+          .filter((r: { path: string }) => r.path === "/shots/" + event.visualizerId)
+          .map((r: { method: string }) => r.method),
+      ).toEqual(["GET", "PATCH", "GET"]);
+    }
+    await simulate({ offline: true });
+    await change(page).nth(1).tap();
+    await pick(page, /Los Naranjos/);
+    await expect(page.getByText("Pending sync")).toBeVisible();
+    await simulate({ edit: { visualizerId: first.visualizerId, bagId: b.id }, offline: false });
+    await expect(page.getByText("Bag conflict · Review in Visualizer")).toBeInViewport();
+    await expect(change(page).nth(1)).toContainText("Kayon Mountain");
+    const conflict = await simulate({
+      event: { ...first, type: "shotBackSynced" },
+      replayResponse: true,
+    });
+    expect(conflict.remote[0].coffee_bag_id).toBe(b.id);
+    expect(conflict.requests.filter((r: { method: string }) => r.method === "PATCH")).toHaveLength(
+      2,
+    );
+    await page.screenshot({ path: info.outputPath("conflict.png") });
+    await page.goto("/?dev=true");
+    await expect(button(page, "Start shot simulator")).toBeEnabled();
+    assertNoAppErrors(browserSignals);
+  });
+
   test("edits the older shot from phone history and restores it without switching the next brew", async ({
     app,
     request,

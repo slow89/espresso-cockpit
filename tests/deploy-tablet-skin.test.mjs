@@ -66,7 +66,8 @@ async function deploy(scenario) {
       };
       if (req.method === "GET") {
         if (req.url === skins) return reply([installed]);
-        if (req.url === skins + "/default") return reply({ ...installed, id: selected });
+        if (req.url === skins + "/default")
+          return reply(scenario === "stale default" ? prior : { ...installed, id: selected });
         if (req.url === "/api/v1/webui/server/status")
           return reply({ serving: scenario !== "stopped", port: webPort });
         return reply({}, 404);
@@ -135,16 +136,17 @@ async function deploy(scenario) {
         .join("\n"),
     );
   }
-  return { result, installed, original, selected, writes };
+  return { result, installed, original, selected, writes, webPort };
 }
 
 test("updates the same URL and verifies the served build", async () => {
-  const { result, installed, original, selected } = await deploy("same URL");
+  const { result, installed, original, selected, webPort } = await deploy("same URL");
   expect(result.code, result.stderr).toBe(0);
   expect(installed.reaMetadata).toEqual(original.reaMetadata);
   expect(installed.version).toMatch(/^0\.1\.4-dev\./);
   expect(selected).toBe(prior.id);
   expect(result.stdout).toContain(`Activated version: ${installed.version}`);
+  expect(result.stdout).toContain(`Open on tablet: http://localhost:${webPort}/`);
 });
 
 test("a busy port changes the URL and refusal preserves the registration and default", async () => {
@@ -162,6 +164,7 @@ test("a busy port changes the URL and refusal preserves the registration and def
 test.each([
   ["stale install", /installed skin/i],
   ["wrong default", /default skin/i],
+  ["stale default", /default skin/i],
   ["stale manifest", /served skin/i],
   ["wrong manifest", /served skin/i],
   ["stopped", /server/i],

@@ -89,7 +89,12 @@ That workflow:
 2. packages `dist/` into a skin archive
 3. serves the archive from a temporary local HTTP server
 4. asks the gateway to install the archive
-5. sets the deployed skin as the default
+5. checks the installed skin ID and version before setting the default
+6. verifies the default and the active WebUI server's `/manifest.json` against the packaged skin ID and version
+
+Decaid treats the full archive URL as the install source. Keep the host and port stable for updates. If the port is busy, the script tries another port and Decaid can reject the new URL. Free the original port and retry. The script never removes a skin.
+
+A failed readback stops the script. It does not undo an install or default change that the gateway already accepted.
 
 The deploy script reads `.env` from the repo root.
 

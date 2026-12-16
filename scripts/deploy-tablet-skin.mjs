@@ -63,18 +63,34 @@ async function main() {
     const installResult = await postJson(`${tabletGatewayOrigin}/api/v1/webui/skins/install/url`, {
       url: archiveUrl,
     });
-    const defaultResult = await putJson(`${tabletGatewayOrigin}/api/v1/webui/skins/default`, {
-      skinId,
-    });
     const skins = await getJson(`${tabletGatewayOrigin}/api/v1/webui/skins`);
+    expectSkin(
+      "Installed",
+      skins.find((skin) => skin.id === skinId),
+      stampedManifest,
+    );
+
+    const defaultUrl = `${tabletGatewayOrigin}/api/v1/webui/skins/default`;
+    const defaultResult = await putJson(defaultUrl, { skinId });
+    expectSkin("Default", await getJson(defaultUrl), stampedManifest);
+
+    const { serving, port: webPort } = await getJson(
+      `${tabletGatewayOrigin}/api/v1/webui/server/status`,
+    );
+    if (serving !== true || !Number.isInteger(webPort) || webPort < 1 || webPort > 65535) {
+      throw new Error("WebUI server is not serving on a valid port.");
+    }
+    const webOrigin = `http://${new URL(tabletGatewayOrigin).hostname}:${webPort}`;
+    const served = await getJson(`${webOrigin}/manifest.json`);
+    expectSkin("Served", served, stampedManifest);
 
     console.log(`Install response: ${JSON.stringify(installResult)}`);
     console.log(`Default response: ${JSON.stringify(defaultResult)}`);
     console.log(
       `Tablet skins: ${skins.map((skin) => `${skin.id}@${skin.version ?? "unknown"}`).join(", ")}`,
     );
-    console.log(`Activated version: ${stampedManifest.version}`);
-    console.log(`Open on tablet: http://localhost:3000/`);
+    console.log(`Activated version: ${served.version}`);
+    console.log(`Open on tablet: http://localhost:${webPort}/`);
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => {
@@ -86,6 +102,14 @@ async function main() {
         resolve();
       });
     });
+  }
+}
+
+function expectSkin(label, actual, expected) {
+  if (actual?.id !== expected.id || actual?.version !== expected.version) {
+    throw new Error(
+      `${label} skin mismatch: expected ${expected.id}@${expected.version}, got ${actual?.id ?? "missing"}@${actual?.version ?? "unknown"}.`,
+    );
   }
 }
 
@@ -177,7 +201,7 @@ async function expectGatewayReachable(origin) {
 }
 
 async function getJson(url) {
-  const response = await fetchWithContext(url, {}, 10_000);
+  const response = await fetchWithContext(url, { cache: "no-store", redirect: "error" }, 10_000);
 
   if (!response.ok) {
     const text = await readResponseText(response);

@@ -4,6 +4,8 @@ import { URL } from "node:url";
 
 import { WebSocketServer, type WebSocket } from "ws";
 
+import { activationSchema } from "../../src/lib/bags";
+import { FakeBagBridge } from "./bags";
 import {
   machineStateChangeSchema,
   profileRecordSchema,
@@ -37,6 +39,7 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
   water: new Set(),
 };
 
+let bags = new FakeBagBridge();
 const runtime = createScenarioRuntime(defaultGatewayScenarioId);
 const gatewayPort = Number(getFlagValue("--port") ?? "18080");
 const gatewayHost = getFlagValue("--host") ?? "127.0.0.1";
@@ -130,6 +133,22 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     }
 
     sendJson(response, fault.status, fault.body);
+    return;
+  }
+
+  if (path === "/__control/bags" && method === "GET") {
+    sendJson(response, 200, bags.read(runtime.state.machineSnapshot.state.state === "espresso"));
+    return;
+  }
+  if (path === "/__control/bags" && method === "POST") {
+    const input = activationSchema.parse(await readJsonBody(request));
+    const accepted = bags.activate(input, runtime.state.machineSnapshot.state.state === "espresso");
+    sendJson(response, 200, { accepted });
+    return;
+  }
+  if (path === "/__control/bag-records") {
+    if (method === "POST") bags.configure((await readJsonBody(request)) ?? {});
+    sendJson(response, 200, bags.inspect());
     return;
   }
 
@@ -768,6 +787,11 @@ function executionFingerprint(profile: ProfileRecord["profile"]) {
 
 function applyStep(step: GatewayScenario["steps"][number]) {
   if (step.state) {
+    if (
+      step.state.machineSnapshot?.state?.state === "espresso" &&
+      runtime.state.machineSnapshot.state.state !== "espresso"
+    )
+      bags.startShot();
     runtime.state = mergeRuntimeState(runtime.state, step.state);
   }
 
@@ -991,11 +1015,13 @@ function loadScenario(scenarioId: GatewayScenarioId) {
   runtime.scenarioId = nextRuntime.scenarioId;
   runtime.state = nextRuntime.state;
   runtime.stepIndex = nextRuntime.stepIndex;
+  bags = new FakeBagBridge();
   broadcastState(["devices", "display", "machine", "scale", "timeToReady", "water"]);
 }
 
 function applyRequestedMachineState(nextState: MachineStateChange) {
   if (nextState === "espresso") {
+    bags.startShot();
     startShotSimulation();
     return;
   }

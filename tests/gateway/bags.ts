@@ -21,6 +21,8 @@ const personalBags = [
 
 type RecordIds = { activeId: string | null; recentIds: string[] };
 
+export type SimulatedBagLibrary = ReturnType<FakeBagBridge["read"]>;
+
 export class FakeBagBridge {
   private records = new Map<string, RecordIds>();
   private revision = 0;
@@ -116,7 +118,7 @@ export class FakeBagBridge {
       return Buffer.from(image.split(",")[1], "base64");
   }
 
-  read(extracting: boolean): BagLibrary {
+  read(extracting: boolean) {
     if (this.status !== "ready") return { status: this.status };
     return {
       status: "ready",
@@ -126,14 +128,15 @@ export class FakeBagBridge {
       extracting,
       ...this.selection,
       customFields: this.library.fields,
-      bags: this.visualizer.map(({ id, name, roaster, roast_date, image }) => ({
+      bags: this.visualizer.map(({ id, name, roaster, roast_date, roast_level, image }) => ({
         imageExpires: image?.startsWith("data:") ? this.imageExpires : undefined,
         id,
         name,
         roaster,
         roastDate: roast_date,
+        roastLevel: roast_level,
       })),
-    };
+    } satisfies BagLibrary;
   }
 
   activate(input: Activation, extracting: boolean) {

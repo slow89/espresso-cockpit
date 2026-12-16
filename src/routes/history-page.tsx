@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { ShotBagMatch } from "@/components/shot-bag-match";
 import { Button } from "@/components/ui/button";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { formatBrewRatio } from "@/lib/recipe-utils";
@@ -345,6 +346,9 @@ function HistoryShotRow({ index, isSelected, onSelect, shot }: HistoryShotRowPro
           </span>
         ) : null}
       </div>
+      {import.meta.env.DEV && import.meta.env.VITE_FAKE_BAGS === "true" && shot.bagMatch != null ? (
+        <ShotBagMatch value={shot.bagMatch} />
+      ) : null}
     </button>
   );
 }

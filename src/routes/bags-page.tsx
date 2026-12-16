@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Check, Smartphone } from "lucide-react";
+import { ArrowLeft, Check, Plus, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { bagBookmark } from "@/lib/bag-link";
 import { orderBags, type BagLibrary } from "@/lib/bags";
@@ -9,6 +10,7 @@ import { isShotActiveMachinePhase } from "@/lib/telemetry";
 import { useActivateBag, useBagLibrary } from "@/rest/bags";
 import { createBridgeClient } from "@/rest/client";
 import { useMachineStateQuery } from "@/rest/queries";
+import { ManualBagForm } from "./manual-bag-form";
 
 interface PhoneLinkProps {
   origin: string;
@@ -145,6 +147,29 @@ function BagList({ library, origin }: BagListProps) {
 
 export function BagsPage() {
   const { data, origin, simulated, loading, refresh } = useBagLibrary();
+  const [draft, setDraft] = useState<{ origin: string; machine: string; account: string } | null>(
+    null,
+  );
+  const ready = data?.status === "ready" ? data : undefined;
+  if (
+    draft &&
+    (origin !== draft.origin ||
+      (ready && (draft.machine !== ready.machine || draft.account !== ready.account)))
+  ) {
+    setDraft(null);
+    return null;
+  }
+  if (draft)
+    return (
+      <ManualBagForm
+        origin={origin}
+        library={ready}
+        onClose={() => {
+          setDraft(null);
+          void refresh();
+        }}
+      />
+    );
   return (
     <section className="mx-auto max-w-5xl px-4 py-4 md:px-8 md:py-3">
       <header className="mb-5 flex items-center gap-4 md:mb-3">
@@ -159,6 +184,14 @@ export function BagsPage() {
           </p>
           <h1 className="text-2xl font-semibold">Coffee bags</h1>
         </div>
+        {ready && simulated && (
+          <Button
+            className="ml-auto h-11 rounded-xl px-3 font-sans text-sm tracking-normal md:hidden"
+            onClick={() => setDraft({ origin, machine: ready.machine, account: ready.account })}
+          >
+            <Plus aria-hidden className="size-4" /> Add bag
+          </Button>
+        )}
       </header>
       <div className="grid items-start gap-8 md:grid-cols-[minmax(0,1fr)_260px]">
         <div>

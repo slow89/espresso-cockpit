@@ -16,3 +16,16 @@ Bridge resolves the current machine and account and returns their opaque IDs, re
 **Make active** submits the bag ID with the observed scope and revision. Bridge checks ownership, scope, revision and extraction at commit time. It stores the active ID and moves it to the front of the recent IDs in one operation. The client refreshes after the response. It never queues a switch. Shot start captures the committed ID or null and invalidates outstanding switches, even if they arrive after extraction ends.
 
 Run `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/bags.spec.ts --project=tablet-7-landscape --retries=0 --trace on`. Playwright enables the development adapter only for the loopback fake. The tests decode the QR, open a separate phone context, inspect the simulated Bridge records and compare the Visualizer fixtures before and after selection.
+
+## Manual entry in the simulator
+
+On the phone, choose **Add bag**. Roaster and coffee name are required. Leave the roast date blank for an undated bag. Only **Save & activate** submits. Cancel discards the in-memory draft. A failed bag save leaves the form open and reuses the personal roaster on retry.
+
+The fake Bridge models the following parts of [Visualizer API 1.21.0](https://github.com/miharekar/visualizer/blob/6f3a782aa11be017184f5c6601e1bd93f5db99b9/openapi.yaml). Its loopback control routes are test fixtures. Cockpit makes no Visualizer requests.
+
+- Resolve a personal roaster by name, ignoring case and extra whitespace. Create missing roasters with [`roaster.name`](https://github.com/miharekar/visualizer/blob/6f3a782aa11be017184f5c6601e1bd93f5db99b9/openapi.yaml#L1720-L1739).
+- [Create a bag](https://github.com/miharekar/visualizer/blob/6f3a782aa11be017184f5c6601e1bd93f5db99b9/openapi.yaml#L1877-L1946) with `coffee_bag.roaster_id`, `name` and optional details. A matching roaster, name and roast date (including null) stops creation. Existing bags stay untouched. Varietal maps to `variety`, producer to `farmer`, printed notes to `tasting_notes` and personal notes to `notes`. The simulator stores plain text. Visualizer sanitizes HTML notes.
+- A metadata write replaces all values. Merge partial inputs with the current values and send only configured fields. The simulator supplies a synthetic Lot field. If a field disappears, review its value before discarding it. The published API does not document discovery of configured bag fields.
+- [Read the personal bag by UUID](https://github.com/miharekar/visualizer/blob/6f3a782aa11be017184f5c6601e1bd93f5db99b9/openapi.yaml#L698-L717) and check its roaster before requesting activation. If confirmation fails, **Retry activation** reads both the bag and the shared selection again. A newer choice blocks the retry even if it reverted to the earlier bag. Extraction locks switches. Reconnection never activates a bag automatically.
+
+Production still needs a Bridge integration with authorized personal reads, premium write access, configured fields and atomic selection. The simulator cannot verify those permissions, network durability or installed hardware. Run `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/manual-bags.spec.ts --project=tablet-7-landscape --retries=0 --trace on` to check both devices locally.

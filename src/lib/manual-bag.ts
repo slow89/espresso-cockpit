@@ -1,0 +1,54 @@
+import { z } from "zod";
+import { activationSchema } from "./bags";
+
+const name = z
+  .string()
+  .trim()
+  .min(1)
+  .transform((value) => value.replace(/\s+/g, " "));
+const detail = z.string().trim().optional();
+
+export const manualBagSchema = activationSchema.omit({ bagId: true }).extend({
+  roaster: name,
+  coffee: z.strictObject({
+    name,
+    variety: detail,
+    country: detail,
+    processing: detail,
+    roast_date: z.iso.date().optional(),
+    roast_level: detail,
+    tasting_notes: detail,
+    notes: detail,
+    region: detail,
+    farm: detail,
+    farmer: detail,
+    elevation: detail,
+    harvest_time: detail,
+    quality_score: detail,
+    place_of_purchase: detail,
+    url: detail,
+    metadata: z.record(z.string(), z.string()).optional(),
+  }),
+});
+export type ManualBag = z.infer<typeof manualBagSchema>;
+
+export const savedBagSchema = z.object({
+  status: z.literal("saved"),
+  bagId: z.uuid(),
+  roasterId: z.uuid(),
+  choiceVersion: z.number().int(),
+});
+export type SavedBag = z.infer<typeof savedBagSchema>;
+export const saveResultSchema = z.union([
+  savedBagSchema,
+  z.object({ status: z.enum(["duplicate", "unavailable", "unsupported", "failed"]) }),
+]);
+
+export function mergeBagMetadata(
+  current: Record<string, unknown>,
+  edits: Record<string, string>,
+  fields: string[],
+) {
+  if (Object.keys(edits).some((key) => !fields.includes(key))) return null;
+  return { ...current, ...edits };
+}

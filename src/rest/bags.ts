@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { z } from "zod";
-import { type Activation, bagLibrarySchema } from "@/lib/bags";
+import { type Activation, bagLibrarySchema, bagSelectionSchema } from "@/lib/bags";
+import { saveResultSchema, type ManualBag, type SavedBag } from "@/lib/manual-bag";
 import { queryClient } from "@/rest/query-client";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
 import { useMachineStore } from "@/stores/machine-store";
@@ -72,4 +73,47 @@ export function useActivateBag(origin: string) {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["bridge", origin, "bags"] }),
   });
+}
+
+const readbackSchema = bagSelectionSchema.omit({ recentIds: true }).extend({
+  id: z.uuid(),
+  roaster_id: z.uuid(),
+  choiceVersion: z.number().int(),
+});
+
+async function manualRequest(origin: string, path: string, body?: ManualBag) {
+  if (!import.meta.env.DEV || !simulatedBags(origin)) throw new Error("Manual entry unavailable");
+  const response = await fetch(`${origin}/__control/manual-bags${path}`, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(5000),
+    ...(body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : {}),
+  });
+  if (!response.ok) throw new Error("Cannot confirm bag");
+  return response.json();
+}
+
+export function saveManualBag(origin: string, draft: ManualBag) {
+  return manualRequest(origin, "", draft).then((result) => saveResultSchema.parse(result));
+}
+
+export async function readSavedBag(
+  origin: string,
+  saved: SavedBag,
+  scope: Pick<Activation, "machine" | "account">,
+) {
+  const current = readbackSchema.parse(await manualRequest(origin, `/${saved.bagId}`));
+  if (
+    current.id !== saved.bagId ||
+    current.roaster_id !== saved.roasterId ||
+    current.machine !== scope.machine ||
+    current.account !== scope.account
+  )
+    throw new Error("Bag changed");
+  return current;
 }

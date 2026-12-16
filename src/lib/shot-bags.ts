@@ -15,7 +15,7 @@ export const shotBagView = target.extend({
   shotId: z.string().nullable(),
   bagId: z.uuid().nullable(),
   name: z.string().nullable(),
-  status: z.enum(["pending", "linked", "unassigned", "review", "access", "unconfirmed"]),
+  status: z.enum(["pending", "syncing", "linked", "unassigned", "review", "access", "unconfirmed"]),
   undoId: z.uuid().optional(),
 });
 export type ShotBagView = z.infer<typeof shotBagView>;

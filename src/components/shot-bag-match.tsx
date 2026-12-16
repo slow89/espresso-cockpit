@@ -7,6 +7,7 @@ import { useChangeShotBag } from "@/rest/shot-bags";
 
 const messages = {
   pending: "Pending · Waiting for upload ID",
+  syncing: "Pending sync",
   linked: "Linked in Visualizer",
   unassigned: "No bag linked",
   review: "Bag conflict · Review in Visualizer",

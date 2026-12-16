@@ -7,9 +7,11 @@ import { WebSocketServer, type WebSocket } from "ws";
 
 import { activationSchema } from "../../src/lib/bags";
 import { shotBagChange } from "../../src/lib/shot-bags";
+import { isVisualizerEnabled } from "../../src/lib/visualizer";
 import { FakeBagBridge } from "./bags";
 import { ShotMatches } from "./shot-matches";
-import { modeSchema } from "./shot-visualizer";
+import { fixtureFile } from "./shot-fixture";
+import { ShotVisualizer, modeSchema } from "./shot-visualizer";
 import {
   machineStateChangeSchema,
   profileRecordSchema,
@@ -43,9 +45,57 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
   water: new Set(),
 };
 
-let matches = new ShotMatches((id) => bags.recordAssignment(id));
-let bags = new FakeBagBridge();
 const runtime = createScenarioRuntime(defaultGatewayScenarioId);
+const directory = getFlagValue("--shot-fixture") ?? undefined;
+const uploadEligibility = z.object({
+  AutoUpload: z.boolean(),
+  LengthThreshold: z.number().nonnegative().nullable(),
+  hasUsername: z.boolean(),
+  hasPassword: z.boolean(),
+});
+const store = directory
+  ? fixtureFile<{
+      eligibility: z.infer<typeof uploadEligibility>;
+      shots: GatewayScenarioState["shots"];
+      shotDetails: GatewayScenarioState["shotDetails"];
+      bags: ReturnType<FakeBagBridge["recordsForRestart"]>;
+      matches: ReturnType<ShotMatches["records"]>;
+    }>(directory, "bridge")
+  : undefined;
+const saved = store?.read();
+if (saved) {
+  const eligibility = uploadEligibility.safeParse(saved.eligibility).data;
+  const settings = runtime.state.visualizerSettings;
+  settings.AutoUpload = eligibility?.AutoUpload ?? false;
+  settings.LengthThreshold = eligibility?.LengthThreshold ?? null;
+  if (!eligibility?.hasUsername) settings.Username = "";
+  if (!eligibility?.hasPassword) settings.Password = "";
+  runtime.state.shots = saved.shots;
+  runtime.state.shotDetails = saved.shotDetails;
+}
+let bags = new FakeBagBridge(saved?.bags);
+const visualizer = new ShotVisualizer(directory);
+const createMatches = (records?: ReturnType<ShotMatches["records"]>) =>
+  new ShotMatches((id) => bags.recordAssignment(id), visualizer, store && checkpoint, records);
+let matches = createMatches(saved?.matches);
+
+function checkpoint() {
+  if (!store) return;
+  const { AutoUpload, LengthThreshold, Username, Password } = runtime.state.visualizerSettings;
+  store.write({
+    eligibility: {
+      AutoUpload: AutoUpload === true,
+      LengthThreshold: LengthThreshold ?? null,
+      hasUsername: Boolean(Username?.trim()),
+      hasPassword: Boolean(Password?.trim()),
+    },
+    shots: runtime.state.shots,
+    shotDetails: runtime.state.shotDetails,
+    bags: bags.recordsForRestart(),
+    matches: matches.records(),
+  });
+}
+
 const gatewayPort = Number(getFlagValue("--port") ?? "18080");
 const gatewayHost = getFlagValue("--host") ?? "127.0.0.1";
 let shotSimulationInterval: ReturnType<typeof setInterval> | null = null;
@@ -93,8 +143,16 @@ server.on("upgrade", (request, socket, head) => {
   });
 });
 
+if (!directory || !process.argv.includes("--pause-sync"))
+  setInterval(() => {
+    if (!matches.offline && isVisualizerEnabled(runtime.state.visualizerSettings))
+      matches.sync(bags.read(false));
+  }, 500).unref();
+
 server.listen(gatewayPort, gatewayHost, () => {
-  console.log(`[fake-gateway] listening on http://${gatewayHost}:${gatewayPort}`);
+  const address = server.address();
+  if (address && typeof address !== "string")
+    console.log(`[fake-gateway] listening on http://${gatewayHost}:${address.port}`);
 });
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
@@ -215,11 +273,15 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (path === "/__control/bags" && method === "POST") {
     const input = activationSchema.parse(await readJsonBody(request));
     const accepted = bags.activate(input, runtime.state.machineSnapshot.state.state === "espresso");
+    if (accepted) checkpoint();
     sendJson(response, 200, { accepted });
     return;
   }
   if (path === "/__control/bag-records") {
-    if (method === "POST") bags.configure((await readJsonBody(request)) ?? {});
+    if (method === "POST") {
+      bags.configure((await readJsonBody(request)) ?? {});
+      checkpoint();
+    }
     sendJson(response, 200, bags.inspect());
     return;
   }
@@ -227,9 +289,12 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (path === "/__control/shot-bags") {
     if (method === "POST") {
       const command = shotBagChange.safeParse(await readJsonBody(request));
-      sendJson(response, 200, {
-        accepted: command.success && matches.change(command.data, bags.read(false)),
-      });
+      const accepted =
+        command.success &&
+        isVisualizerEnabled(runtime.state.visualizerSettings) &&
+        matches.change(command.data, bags.read(false));
+      checkpoint();
+      sendJson(response, 200, { accepted });
     } else sendJson(response, 200, matches.views(bags.read(false)));
     return;
   }
@@ -246,8 +311,14 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
         matches.visualizer.edit(visualizerId, bagId, bags.read(false));
       }
       if (body?.mode) matches.visualizer.mode = modeSchema.parse(body.mode);
-      if (body?.event && runtime.state.visualizerSettings.AutoUpload)
-        matches.receive(body.event, bags.read(false));
+      if (typeof body?.offline === "boolean") matches.offline = body.offline;
+      if (body?.restart === true) matches = matches.restart();
+      if (isVisualizerEnabled(runtime.state.visualizerSettings)) {
+        const library = bags.read(false);
+        if (body?.event) matches.receive(body.event, library);
+        if (body?.replayResponse) matches.replayResponse(library);
+      }
+      checkpoint();
     }
     sendJson(response, 200, matches.inspect());
     return;
@@ -645,6 +716,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (method === "POST" && path === "/api/v1/plugins/visualizer.reaplugin/settings") {
     const body = await readJsonBody(request);
     runtime.state.visualizerSettings = mergeRecord(runtime.state.visualizerSettings, body);
+    checkpoint();
     sendJson(response, 200, runtime.state.visualizerSettings);
     return;
   }
@@ -894,6 +966,7 @@ function applyStep(step: GatewayScenario["steps"][number]) {
     )
       bags.startShot();
     runtime.state = mergeRuntimeState(runtime.state, step.state);
+    if (step.state.visualizerSettings) checkpoint();
   }
 
   if (step.malformed?.machine) {
@@ -1116,8 +1189,10 @@ function loadScenario(scenarioId: GatewayScenarioId) {
   runtime.scenarioId = nextRuntime.scenarioId;
   runtime.state = nextRuntime.state;
   runtime.stepIndex = nextRuntime.stepIndex;
-  matches = new ShotMatches((id) => bags.recordAssignment(id));
+  visualizer.reset();
+  matches = createMatches();
   bags = new FakeBagBridge();
+  checkpoint();
   broadcastState(["devices", "display", "machine", "scale", "timeToReady", "water"]);
 }
 

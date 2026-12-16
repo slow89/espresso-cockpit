@@ -60,3 +60,25 @@ it("refuses a stale scope, a stale revision, or a save during extraction", () =>
   expect(bridge.saveBag(input, true).status).toBe("unavailable");
   expect(bridge.inspect().visualizer).toHaveLength(6);
 });
+
+it("keeps an archived personal roast unique and rejects a direct activation", () => {
+  const bridge = new FakeBagBridge();
+  const bag = bridge.inspect().visualizer[0];
+  bridge.configure({ archivedIds: [bag.id] });
+  const library = bridge.read(false);
+  if (library.status !== "ready") throw new Error();
+  const before = structuredClone(bridge.inspect());
+  expect(bridge.activate({ ...library, bagId: bag.id }, false)).toBe(false);
+  expect(
+    bridge.saveBag(
+      {
+        ...input,
+        revision: library.revision,
+        roaster: bag.roaster,
+        coffee: { name: " Los   NARANJOS ", roast_date: bag.roast_date },
+      },
+      false,
+    ),
+  ).toEqual({ status: "duplicate" });
+  expect(bridge.inspect()).toEqual(before);
+});

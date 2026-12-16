@@ -1,6 +1,8 @@
+import { coffeeKey } from "../../src/lib/coffee-match";
 import { mergeBagMetadata, type ManualBag } from "../../src/lib/manual-bag";
 
 type PersonalBag = Omit<ManualBag["coffee"], "roast_date" | "metadata"> & {
+  archived?: boolean;
   id: string;
   roaster: string;
   roaster_id: string;
@@ -23,7 +25,7 @@ export class PersonalLibrary {
   }
 
   private resolveRoaster(name: string) {
-    const existing = this.roasters.find((r) => r.name.toLowerCase() === name.toLowerCase());
+    const existing = this.roasters.find((r) => coffeeKey(r.name) === coffeeKey(name));
     if (existing) return existing;
     const created = { id: crypto.randomUUID(), name };
     this.roasters.push(created);
@@ -41,7 +43,7 @@ export class PersonalLibrary {
         (bag) =>
           bag.roaster_id === roaster.id &&
           bag.roast_date === roast_date &&
-          bag.name.toLowerCase() === details.name.toLowerCase(),
+          coffeeKey(bag.name) === coffeeKey(details.name),
       )
     )
       return { status: "duplicate" } as const;

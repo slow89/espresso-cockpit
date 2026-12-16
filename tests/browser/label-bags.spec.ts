@@ -66,6 +66,59 @@ test.describe("phone label photos", () => {
     "Phone and tablet pair",
   );
 
+  test("matches a reviewed scan and keeps the new date and edits through a failed save", async ({
+    app,
+    page,
+    browser,
+    request,
+    browserSignals,
+  }) => {
+    await app.gotoScenario({ route: "/?bags=true" });
+    const before = await records(request);
+    const { phone, errors, scans } = await start(browser, page);
+    await phone.getByLabel("Choose photo").setInputFiles(await label(phone));
+    await phone.getByRole("checkbox", { name: /Demo Vision/ }).check();
+    await app.failNext({
+      method: "POST",
+      path: "/__control/label-scan",
+      status: 200,
+      body: {
+        roaster: "Cedar Hill",
+        name: "Los Naranjos",
+        variety: "Caturra",
+        date: { kind: "roasted_on", value: "2026-11-14" },
+      },
+    });
+    await button(phone, "Scan photo 1").click();
+    await expect(button(phone, "Reuse roast")).toBeVisible();
+    await phone.getByLabel("Roast date").fill("2026-12-03");
+    await phone.getByLabel("Personal notes").fill("Old notes");
+    await expect(phone.getByText(/Different date/)).toBeVisible();
+    await button(phone, "New roast").click();
+    await expect(phone.getByLabel("Roast date")).toHaveValue("2026-12-03");
+    await expect(phone.getByLabel("Varietal")).toHaveValue("Caturra");
+    await expect(phone.getByLabel("Printed tasting notes")).toHaveValue("Peach, jasmine");
+    await expect(phone.getByLabel("Personal notes")).toHaveValue("");
+    await request.post(bridge + "/roasters", { data: { failNextBag: true } });
+    await button(phone, "Save & activate").click();
+    await expect(phone.getByRole("alert")).toContainText("could not be saved");
+    expect(await records(request)).toEqual(before);
+    await button(phone, "Save & activate").click();
+    await expect(phone.getByText("Los Naranjos is active")).toBeVisible();
+    const saved = await records(request);
+    expect(saved.visualizer.slice(0, -1)).toEqual(before.visualizer);
+    expect(saved.visualizer.at(-1)).toMatchObject({
+      name: "Los Naranjos",
+      roast_date: "2026-12-03",
+      variety: "Caturra",
+      image: scans[0].image,
+    });
+    expect(saved.visualizer.at(-1)).not.toHaveProperty("notes");
+    expect(errors).toEqual([]);
+    await phone.close();
+    assertNoAppErrors(browserSignals);
+  });
+
   test("reviews two photos, preserves edits and saves just the chosen label on retry", async ({
     app,
     page,

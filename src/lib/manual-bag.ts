@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { activationSchema } from "./bags";
+import { activationSchema, coffeeDetails } from "./bags";
 
 const name = z
   .string()
@@ -17,25 +17,35 @@ export const manualBagSchema = activationSchema.omit({ bagId: true }).extend({
       .max(6_000_000)
       .regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/)
       .optional(),
-    variety: detail,
-    country: detail,
-    processing: detail,
+    ...coffeeDetails.shape,
     roast_date: z.iso.date().optional(),
-    roast_level: detail,
-    tasting_notes: detail,
     notes: detail,
-    region: detail,
-    farm: detail,
-    farmer: detail,
-    elevation: detail,
-    harvest_time: detail,
-    quality_score: detail,
     place_of_purchase: detail,
-    url: detail,
     metadata: z.record(z.string(), z.string()).optional(),
   }),
 });
 export type ManualBag = z.infer<typeof manualBagSchema>;
+
+export function parseBagForm(
+  form: FormData,
+  metadata: Record<string, string>,
+  { machine, account, revision }: Pick<ManualBag, "machine" | "account" | "revision">,
+) {
+  const { roaster, ...coffee } = Object.fromEntries(
+    [...form].filter(([, value]) => String(value).trim()),
+  );
+  form.delete("image");
+  return manualBagSchema.safeParse({
+    machine,
+    account,
+    revision,
+    roaster,
+    coffee: {
+      ...coffee,
+      metadata: Object.fromEntries(Object.entries(metadata).filter(([, value]) => value.trim())),
+    },
+  });
+}
 
 export const savedBagSchema = z.object({
   status: z.literal("saved"),

@@ -19,6 +19,7 @@ import { prefetchOverviewQueries, prefetchShotsQuery, prefetchWorkflowQuery } fr
 import { useProfileDraftStore } from "@/stores/profile-draft-store";
 import { useProfileLibraryUiStore } from "@/stores/profile-library-ui-store";
 
+const BagsPage = lazyRouteComponent(() => import("@/routes/bags-page"), "BagsPage");
 const DashboardPage = lazyRouteComponent(() => import("@/routes/dashboard-page"), "DashboardPage");
 const HistoryRoutePage = lazyRouteComponent(
   () => import("@/routes/history-page"),
@@ -53,9 +54,19 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  loader: prefetchOverviewQueries,
-  component: DashboardPage,
+  validateSearch: z.object({ bags: z.boolean().optional().catch(undefined) }),
+  loaderDeps: ({ search }) => ({ bags: search.bags }),
+  loader: async ({ deps }) => {
+    if (deps.bags) await BagsPage.preload?.();
+    else await Promise.all([DashboardPage.preload?.(), prefetchOverviewQueries()]);
+  },
+  component: BrewEntry,
 });
+
+function BrewEntry() {
+  const { bags } = indexRoute.useSearch();
+  return bags ? <BagsPage /> : <DashboardPage />;
+}
 
 const workflowsRoute = createRoute({
   getParentRoute: () => rootRoute,

@@ -98,7 +98,7 @@ export const presenceSettingsSchema = z.looseObject({
   schedules: z.array(z.unknown()).default([]),
 });
 
-export const bridgeInfoSchema = z.object({ version: z.string() });
+export const bridgeInfoSchema = z.object({ version: z.string(), localIp: z.string().optional() });
 
 export const bridgeSettingsSchema = z.looseObject({
   automaticUpdateCheck: z.boolean().optional(),

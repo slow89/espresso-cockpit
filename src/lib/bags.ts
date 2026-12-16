@@ -12,12 +12,14 @@ export const bagSelectionSchema = z.object({
 export const bagLibrarySchema = z.discriminatedUnion("status", [
   bagSelectionSchema.extend({
     status: z.literal("ready"),
+    customFields: z.array(z.string()).default([]),
     bags: z.array(
       z.object({
         id: z.uuid(),
         name: z.string(),
         roaster: z.string(),
         roastDate: z.string().nullable(),
+        imageExpires: z.number().int().positive().optional(),
       }),
     ),
   }),

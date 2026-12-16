@@ -4,15 +4,18 @@ import { assertNoAppErrors, assertNoCriticalOverflow, expect, test } from "./fix
 const bridge = "http://127.0.0.1:18080";
 const control = bridge + "/__control/shot-matches";
 
-async function brew(page: Page, request: APIRequestContext) {
+async function brew(page: Page, request: APIRequestContext, minimumMs = 6500) {
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/api/v1/machine/state/espresso") && r.request().method() === "PUT",
+  );
   await page.getByRole("button", { name: "Start shot simulator" }).click();
   await expect(page.getByTestId("dashboard-tablet-shot-workspace")).toBeVisible();
   const timestamp = async () =>
     Date.parse((await (await request.get(bridge + "/api/v1/machine/state")).json()).timestamp);
-  const start = await timestamp();
+  const start = Date.parse((await (await response).json()).timestamp);
   await expect
-    .poll(async () => (await timestamp()) - start, { timeout: 12000 })
-    .toBeGreaterThanOrEqual(5500);
+    .poll(async () => (await timestamp()) - start, { timeout: 12000, intervals: [100] })
+    .toBeGreaterThanOrEqual(minimumMs);
   await page.getByRole("button", { name: "Stop shot simulator" }).click();
   const summary = page.getByTestId("dashboard-tablet-post-shot-summary");
   await expect(summary).toBeVisible();
@@ -35,6 +38,74 @@ test.describe("shot matching", () => {
     ({ viewport }) => viewport?.width !== 1024 || viewport.height !== 600,
     "Phone and tablet pair",
   );
+
+  test("keeps a short extraction local and links only the eligible Shot to the phone's Light roast", async ({
+    app,
+    page,
+    request,
+    browser,
+    browserSignals,
+  }, info) => {
+    await app.gotoScenario({ route: "/?dev=true" });
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    const errors: string[] = [];
+    phone.on("pageerror", (error) => errors.push(error.message));
+    phone.on("response", (response) => {
+      if (response.status() >= 400) errors.push(response.url());
+    });
+    await phone.goto(new URL("/?bags=true", page.url()).href);
+    await phone.getByRole("button", { name: "Add bag" }).click();
+    await phone.getByLabel("Roaster").fill("Solstice");
+    await phone.getByLabel("Coffee name").fill("Orchard");
+    await phone.getByLabel("Roast level").fill("Light");
+    await phone.screenshot({ path: info.outputPath("phone.png") });
+    await phone.getByRole("button", { name: "Save & activate" }).click();
+    await expect(phone.getByText("Orchard is active")).toBeVisible();
+    expect(errors).toEqual([]);
+    await phone.close();
+    await expect(page.getByRole("link", { name: /Coffee bags/ })).toContainText("Orchard", {
+      timeout: 8000,
+    });
+    const records = await (await request.get(bridge + "/__control/bag-records")).json();
+    const bag = records.visualizer.at(-1);
+    expect(records.selection.activeId).toBe(bag.id);
+    expect(bag.roast_level).toBe("Light");
+    const history = async () => (await (await request.get(bridge + "/api/v1/shots")).json()).items;
+    const initial = await history();
+    await brew(page, request, 5000);
+    const afterShort = await history();
+    expect(afterShort).toHaveLength(initial.length + 1);
+    const [short] = afterShort;
+    expect(short.bagMatch).toBeUndefined();
+    expect(await (await request.get(control)).json()).toEqual({
+      events: [],
+      remote: [],
+      requests: [],
+    });
+    await brew(page, request);
+    const [eligible, local] = await history();
+    expect(local.id).toBe(short.id);
+    const { events } = await (await request.get(control)).json();
+    expect(events).toHaveLength(1);
+    const [event] = events;
+    expect(event.shotId).toBe(eligible.id);
+    for (const delivery of [event, event, { ...event, type: "shotBackSynced" }]) {
+      const result = await request.post(control, { data: { event: delivery } });
+      const { remote, requests } = await result.json();
+      expect(remote).toMatchObject([
+        { id: event.visualizerId, coffee_bag_id: bag.id, roast_level: "Light" },
+      ]);
+      expect(requests.filter((r: { method: string }) => r.method === "PATCH")).toHaveLength(1);
+    }
+    await page.getByRole("navigation").getByRole("link", { name: "Shots" }).click();
+    await expect(page.getByRole("button", { name: /Orchard.*Linked in Visualizer/ })).toBeVisible();
+    await expect(page.getByText(/Brew bag/)).toHaveCount(1);
+    assertNoAppErrors(browserSignals);
+  });
 
   test("keeps two Shots pending until their exact upload IDs arrive in reverse order", async ({
     app,

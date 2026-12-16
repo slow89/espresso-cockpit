@@ -1,4 +1,6 @@
 import type { BagLibrary, Activation } from "../../src/lib/bags";
+import { manualBagSchema } from "../../src/lib/manual-bag";
+import { PersonalLibrary } from "./manual-bags";
 
 const personalBags = [
   ["Los Naranjos", "Cedar Hill", "2026-11-14"],
@@ -19,6 +21,8 @@ const personalBags = [
 
 type RecordIds = { activeId: string | null; recentIds: string[] };
 
+export type SimulatedBagLibrary = ReturnType<FakeBagBridge["read"]>;
+
 export class FakeBagBridge {
   private records = new Map<string, RecordIds>();
   private revision = 0;
@@ -35,8 +39,51 @@ export class FakeBagBridge {
     return this.records.get(this.scope) ?? { activeId: null, recentIds: [] };
   }
 
+  private libraries = new Map([["owner", new PersonalLibrary(personalBags)]]);
+  private choiceVersion = 0;
+
+  get library() {
+    let library = this.libraries.get(this.account);
+    if (!library) {
+      library = new PersonalLibrary([]);
+      this.libraries.set(this.account, library);
+    }
+    return library;
+  }
+
   private get visualizer() {
-    return this.account === "owner" ? personalBags : [];
+    return this.library.bags;
+  }
+
+  saveBag(raw: unknown, extracting: boolean) {
+    const draft = manualBagSchema.safeParse(raw);
+    if (!draft.success) return { status: "unsupported" } as const;
+    const input = draft.data;
+    if (
+      this.status !== "ready" ||
+      extracting ||
+      input.machine !== this.machine ||
+      input.account !== this.account ||
+      input.revision !== this.revision
+    ) {
+      return { status: "unavailable" } as const;
+    }
+    return this.library.create(input, this.choiceVersion);
+  }
+
+  readBag(id: string, extracting: boolean) {
+    const bag = this.visualizer.find((record) => record.id === id);
+    if (this.status !== "ready" || !bag) return null;
+    return {
+      id: bag.id,
+      roaster_id: bag.roaster_id,
+      choiceVersion: this.choiceVersion,
+      machine: this.machine,
+      account: this.account,
+      revision: this.revision,
+      activeId: this.selection.activeId,
+      extracting,
+    };
   }
 
   configure({
@@ -53,11 +100,25 @@ export class FakeBagBridge {
     this.machine = machine;
     this.account = account;
     this.status = status;
-    if (recentIds) this.records.set(this.scope, { activeId: recentIds[0] ?? null, recentIds });
+    if (recentIds) {
+      this.choiceVersion++;
+      this.records.set(this.scope, { activeId: recentIds[0] ?? null, recentIds });
+    }
     this.revision++;
   }
 
-  read(extracting: boolean): BagLibrary {
+  private get imageExpires() {
+    return (Math.floor((Date.now() + 5000) / 30000) + 1) * 30000;
+  }
+
+  readImage(id: string, expires: number) {
+    if (this.status !== "ready" || expires <= Date.now() || expires > this.imageExpires) return;
+    const image = this.visualizer.find((bag) => bag.id === id)?.image;
+    if (image?.startsWith("data:image/jpeg;base64,"))
+      return Buffer.from(image.split(",")[1], "base64");
+  }
+
+  read(extracting: boolean) {
     if (this.status !== "ready") return { status: this.status };
     return {
       status: "ready",
@@ -66,13 +127,16 @@ export class FakeBagBridge {
       revision: this.revision,
       extracting,
       ...this.selection,
-      bags: this.visualizer.map(({ id, name, roaster, roast_date }) => ({
+      customFields: this.library.fields,
+      bags: this.visualizer.map(({ id, name, roaster, roast_date, roast_level, image }) => ({
+        imageExpires: image?.startsWith("data:") ? this.imageExpires : undefined,
         id,
         name,
         roaster,
         roastDate: roast_date,
+        roastLevel: roast_level,
       })),
-    };
+    } satisfies BagLibrary;
   }
 
   activate(input: Activation, extracting: boolean) {
@@ -89,6 +153,7 @@ export class FakeBagBridge {
       activeId: input.bagId,
       recentIds: [...new Set([input.bagId, ...this.selection.recentIds])].slice(0, 4),
     });
+    this.choiceVersion++;
     this.revision++;
     return true;
   }

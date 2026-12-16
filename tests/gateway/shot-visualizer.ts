@@ -1,8 +1,9 @@
 import { z } from "zod";
-import type { BagLibrary } from "../../src/lib/bags";
 import type { ShotMeasurement, WorkflowRecord } from "../../src/rest/types";
+import type { SimulatedBagLibrary } from "./bags";
 
-export type PersonalBag = Extract<BagLibrary, { status: "ready" }>["bags"][number];
+type PersonalBag = Extract<SimulatedBagLibrary, { status: "ready" }>["bags"][number];
+export type Selection = { machine: string; account: string; bag: PersonalBag };
 export const modeSchema = z.enum([
   "normal",
   "automatic",
@@ -42,24 +43,20 @@ export class ShotVisualizer {
     {
       shotId: string;
       shot: Remote;
+      selection?: Selection;
       origin: "empty" | "automatic" | "unknown" | "manual" | "confirmed";
     }
   >();
-  private personal = new Map<string, PersonalBag & { canonical_coffee_bag_id: string }>();
+  private canonicalIds = new Map<string, string>();
 
   upload(
     shotId: string,
     workflow: WorkflowRecord,
     measurements: ShotMeasurement[],
-    chosen?: PersonalBag,
+    selection?: Selection,
   ) {
     const id = "10000000-0000-4000-8000-" + String(this.uploads.size + 1).padStart(12, "0");
-    if (chosen && !this.personal.has(chosen.id))
-      this.personal.set(chosen.id, {
-        ...chosen,
-        canonical_coffee_bag_id:
-          "20000000-0000-4000-8000-" + String(this.personal.size).padStart(12, "0"),
-      });
+    const chosen = selection && this.bagFields(selection.bag);
     const shot: Remote = {
       id,
       grinder_model: "Fixture mill",
@@ -73,20 +70,40 @@ export class ShotVisualizer {
     };
     if (this.mode === "automatic" || this.mode === "unknown")
       Object.assign(shot, { coffee_bag_id: this.undated.id, roast_date: null });
-    if (this.mode === "correct") shot.coffee_bag_id = chosen?.id;
+    if (this.mode === "correct" && chosen) Object.assign(shot, chosen);
     const origin =
       this.mode === "unknown" || this.mode === "automatic"
         ? this.mode
         : shot.coffee_bag_id
           ? "manual"
           : "empty";
-    this.uploads.set(id, { shotId, shot, origin });
+    this.uploads.set(id, { shotId, shot, origin, selection });
     return { type: "shotUploaded", shotId, visualizerId: id } as const;
   }
 
-  edit(id: string, bagId: string) {
-    const entry = this.uploads.get(id)!;
-    entry.shot.coffee_bag_id = bagId;
+  private bagFields(bag: PersonalBag) {
+    let canonicalId = this.canonicalIds.get(bag.id);
+    if (!canonicalId) {
+      canonicalId = "20000000-0000-4000-8000-" + String(this.canonicalIds.size).padStart(12, "0");
+      this.canonicalIds.set(bag.id, canonicalId);
+    }
+    return {
+      coffee_bag_id: bag.id,
+      bean_brand: bag.roaster,
+      bean_type: bag.name,
+      roast_date: bag.roastDate,
+      roast_level: bag.roastLevel,
+      canonical_coffee_bag_id: canonicalId,
+    };
+  }
+
+  edit(id: string, bagId: string, library: SimulatedBagLibrary) {
+    const entry = this.uploads.get(id);
+    if (!entry || library.status !== "ready" || library.account !== entry.selection?.account)
+      return;
+    const bag = library.bags.find((candidate) => candidate.id === bagId);
+    if (!bag) return;
+    Object.assign(entry.shot, this.bagFields(bag));
     entry.origin = "manual";
   }
 
@@ -102,17 +119,11 @@ export class ShotVisualizer {
     const { shot } = entry;
     if (input.method === "GET") return { status: 200, body: { ...shot } };
     if (this.mode === "denied") return { status: 403 };
-    const bag = this.personal.get(input.body.shot.coffee_bag_id);
-    if (!bag || (entry.origin !== "empty" && entry.origin !== "automatic")) return { status: 422 };
-    const result = {
-      ...shot,
-      coffee_bag_id: bag.id,
-      bean_brand: bag.roaster,
-      bean_type: bag.name,
-      roast_date: bag.roastDate,
-      roast_level: "Medium",
-      canonical_coffee_bag_id: bag.canonical_coffee_bag_id,
-    };
+    const bagId = input.body.shot.coffee_bag_id;
+    const bag = entry.selection?.bag;
+    if (!bag || bag.id !== bagId || (entry.origin !== "empty" && entry.origin !== "automatic"))
+      return { status: 422 };
+    const result = { ...shot, ...this.bagFields(bag) };
     if (this.mode === "ignored") return { status: 200, body: { ...shot } };
     if (this.mode !== "staleRead") {
       entry.shot = result;

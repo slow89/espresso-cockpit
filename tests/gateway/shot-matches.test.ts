@@ -9,25 +9,31 @@ function setup() {
   const [first, second] = bridge.inspect().visualizer;
   const matches = new ShotMatches();
   const select = (...recentIds: string[]) => bridge.configure({ recentIds });
-  function brew(seconds = 6) {
+  const brew = (seconds = 6) =>
+    brewFrames([
+      [0, "pouring"],
+      [seconds, "pouring"],
+    ]);
+  function brewFrames(frames: [number, string][]) {
     matches.start(bridge.read(false), state.workflow);
-    const machine = {
-      ...state.machineSnapshot,
-      state: { state: "espresso", substate: "pouring" },
-    } as const;
-    for (const elapsed of [0, seconds]) {
+    for (const [elapsed, substate] of frames) {
       matches.record(
-        { ...machine, timestamp: new Date(1_800_000_000_000 + elapsed * 1000).toISOString() },
+        {
+          ...state.machineSnapshot,
+          state: { state: "espresso", substate },
+          timestamp: new Date(1_800_000_000_000 + elapsed * 1000).toISOString(),
+        },
         null,
       );
     }
     return matches.save(state);
   }
-  return { state, bridge, first, second, select, matches, brew };
+  return { state, bridge, first, second, select, matches, brew, brewFrames };
 }
 
 it("binds identical timestamps to the saved IDs and accepts reversed upload events once", () => {
   const { state, bridge, first, second, select, matches, brew } = setup();
+  first.roast_level = "Dark";
   select(first.id);
   const a = brew()!;
   select(second.id);
@@ -68,7 +74,7 @@ it("binds identical timestamps to the saved IDs and accepts reversed upload even
       bean_brand: bag.roaster,
       bean_type: bag.name,
       roast_date: bag.roast_date,
-      roast_level: "Medium",
+      roast_level: bag.roast_level,
       canonical_coffee_bag_id: "20000000-0000-4000-8000-00000000000" + i,
     })),
   );
@@ -91,6 +97,53 @@ it("leaves unselected uploads alone and respects the meaningful extraction and p
   expect(matches.history(state.shots, bridge.read(false))).toEqual(state.shots);
 });
 
+it("saves the whole shot locally but only uploads the first uninterrupted extraction", () => {
+  const { state, first, select, matches, brewFrames, bridge } = setup();
+  select(first.id);
+  const before = state.shots.total;
+  expect(
+    brewFrames([
+      [0, "preparingForShot"],
+      [1.018, "preinfusion"],
+      [5.523, "pouring"],
+    ]),
+  ).toBeUndefined();
+  expect(state.shots.total).toBe(before + 1);
+  const local = state.shots.items[0];
+  expect(state.shotDetails[local.id!].measurements).toHaveLength(3);
+  expect(matches.history(state.shots, bridge.read(false)).items[0]).toEqual(local);
+  expect(
+    brewFrames([
+      [0, "preinfusion"],
+      [4.999, "pouring"],
+      [5, "ending"],
+      [6, "pouring"],
+      [12, "pouring"],
+    ]),
+  ).toBeUndefined();
+  state.visualizerSettings.LengthThreshold = 0;
+  expect(
+    brewFrames([
+      [0, "preparingForShot"],
+      [6, "ending"],
+    ]),
+  ).toBeUndefined();
+  expect(matches.inspect()).toEqual({ events: [], remote: [], requests: [] });
+  state.visualizerSettings.LengthThreshold = 5;
+  const event = brewFrames([
+    [0, "preparingForShot"],
+    [1, "preinfusion"],
+    [6, "pouring"],
+    [8, "ending"],
+  ])!;
+  expect(matches.inspect().events).toEqual([event]);
+  expect(matches.inspect().remote[0].telemetry.map((m) => m.machine.state.substate)).toEqual([
+    "preinfusion",
+    "pouring",
+  ]);
+  expect(state.shotDetails[event.shotId].measurements).toHaveLength(4);
+});
+
 it("rejects a crossed pair, an unknown account and a conflicted remapping", () => {
   const { state, bridge, first, select, matches, brew } = setup();
   select(first.id);
@@ -104,32 +157,61 @@ it("rejects a crossed pair, an unknown account and a conflicted remapping", () =
   expect(matches.inspect().requests).toEqual([]);
 });
 
-it("leaves a manual edit made before a delayed upload event intact", () => {
-  const { bridge, first, second, select, matches, brew, state } = setup();
-  select(first.id);
-  const event = brew()!;
-  matches.visualizer.edit(event.visualizerId, second.id);
-  matches.receive(event, bridge.read(false));
-  expect(matches.inspect().remote[0].coffee_bag_id).toBe(second.id);
-  expect(matches.inspect().requests.map((request) => request.method)).toEqual(["GET"]);
-  expect(matches.history(state.shots, bridge.read(false)).items[0].bagMatch).toMatchObject({
-    status: "review",
-  });
-});
+it.each(["before", "after"])(
+  "keeps a manual edit to a never-brewed bag %s first delivery through replay and back-sync",
+  (timing) => {
+    const { bridge, first, second, select, matches, brew, state } = setup();
+    select(first.id);
+    const event = brew()!;
+    if (timing === "after") matches.receive(event, bridge.read(false));
+    second.roast_level = "Light";
+    const library = bridge.read(false);
+    expect(matches.inspect().events).toEqual([event]);
+    matches.visualizer.edit(event.visualizerId, second.id, library);
+    const edited = structuredClone(matches.inspect().remote);
+    expect(edited).toMatchObject([
+      {
+        coffee_bag_id: second.id,
+        bean_brand: second.roaster,
+        bean_type: second.name,
+        roast_date: second.roast_date,
+        roast_level: "Light",
+        canonical_coffee_bag_id: expect.any(String),
+      },
+    ]);
+    const before = timing === "after" ? ["GET", "PATCH", "GET"] : [];
+    const methods = () => matches.inspect().requests.map((r) => r.method);
+    expect(methods()).toEqual(before);
+    const sync = { ...event, type: "shotBackSynced" };
+    for (const delivery of timing === "after" ? [sync, event] : [event, sync, event]) {
+      matches.receive(delivery, library);
+      expect(matches.inspect().remote).toEqual(edited);
+      expect(methods()).toEqual([...before, "GET"]);
+    }
+    expect(matches.history(state.shots, library).items[0].bagMatch).toMatchObject({
+      status: "review",
+    });
+  },
+);
 
-it("keeps a later manual change, even when an old upload event is replayed", () => {
-  const { bridge, first, second, select, matches, brew, state } = setup();
+it("rejects unknown and other accounts' bags without blocking the original link", () => {
+  const { bridge, first, select, matches, brew } = setup();
   select(first.id);
   const event = brew()!;
-  matches.receive(event, bridge.read(false));
-  matches.visualizer.edit(event.visualizerId, second.id);
-  matches.receive({ ...event, type: "shotBackSynced" }, bridge.read(false));
-  matches.receive(event, bridge.read(false));
-  expect(matches.inspect().remote[0].coffee_bag_id).toBe(second.id);
-  expect(matches.inspect().requests.filter((r) => r.method === "PATCH")).toHaveLength(1);
-  expect(matches.history(state.shots, bridge.read(false)).items[0].bagMatch).toMatchObject({
-    status: "review",
-  });
+  const owner = bridge.read(false);
+  const before = structuredClone(matches.inspect());
+  matches.visualizer.edit(event.visualizerId, matches.visualizer.undated.id, owner);
+  expect(matches.inspect()).toEqual(before);
+  bridge.configure({ account: "guest" });
+  const saved = bridge.saveBag(
+    { ...bridge.read(false), roaster: "Waypoint", coffee: { name: "Guest bag" } },
+    false,
+  );
+  if (saved.status !== "saved") throw new Error();
+  matches.visualizer.edit(event.visualizerId, saved.bagId, bridge.read(false));
+  expect(matches.inspect()).toEqual(before);
+  matches.receive(event, owner);
+  expect(matches.inspect().remote[0].coffee_bag_id).toBe(first.id);
 });
 
 it.each([
@@ -144,6 +226,7 @@ it.each([
   (mode, status, writes) => {
     const { bridge, first, select, matches, brew, state } = setup();
     matches.visualizer.mode = mode;
+    first.roast_level = "Light";
     select(first.id);
     const event = brew(5)!;
     matches.receive(event, bridge.read(false));
@@ -151,6 +234,8 @@ it.each([
       status,
     });
     expect(matches.inspect().requests.filter((r) => r.method === "PATCH")).toHaveLength(writes);
+    if (status === "linked")
+      expect(matches.inspect().remote[0]).toMatchObject({ roast_level: "Light" });
     if (mode === "automatic") {
       expect(matches.inspect().remote[0].coffee_bag_id).toEqual(first.id);
       expect(matches.visualizer.undated.roast_date).toBeNull();

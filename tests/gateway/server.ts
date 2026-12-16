@@ -139,6 +139,73 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (path.startsWith("/__control/bag-images/") && method === "GET") {
+    const bytes = bags.readImage(path.split("/").at(-1)!, Number(url.searchParams.get("expires")));
+    response.writeHead(bytes ? 200 : 404, {
+      ...corsHeaders(),
+      "Content-Type": "image/jpeg",
+      "Cache-Control": "no-store",
+    });
+    response.end(bytes);
+    return;
+  }
+  if (path === "/__control/label-scan" && method === "POST") {
+    const input = await readJsonBody(request);
+    if (
+      typeof input?.image !== "string" ||
+      !input.image.startsWith("data:image/jpeg;base64,") ||
+      typeof input.instructions !== "string"
+    ) {
+      sendJson(response, 200, { error: "Unsupported image" });
+      return;
+    }
+    const front = {
+      roaster: "Cedar Hill",
+      name: "Mistral",
+      variety: "Bourbon",
+      uncertain: ["variety"],
+      country: "Colombia",
+      date: { kind: "best_before", value: "2027-05-01" },
+    };
+    const back = {
+      variety: "Caturra",
+      processing: "Washed",
+      region: "Cauca",
+      tasting_notes: "Apricot, honey",
+      date: { kind: "roasted_on", value: "2026-11-04" },
+    };
+    sendJson(response, 200, input.instructions.startsWith("Read the back") ? back : front);
+    return;
+  }
+  if (path === "/__control/manual-bags" && method === "POST") {
+    const draft = await readJsonBody(request);
+    sendJson(
+      response,
+      200,
+      bags.saveBag(draft, runtime.state.machineSnapshot.state.state === "espresso"),
+    );
+    return;
+  }
+  if (path.startsWith("/__control/manual-bags/") && method === "GET") {
+    sendJson(
+      response,
+      200,
+      bags.readBag(
+        path.split("/").at(-1)!,
+        runtime.state.machineSnapshot.state.state === "espresso",
+      ),
+    );
+    return;
+  }
+  if (path === "/__control/roasters") {
+    if (method === "POST") {
+      const config = (await readJsonBody(request)) as { failNextBag?: boolean; fields?: string[] };
+      if (config.failNextBag !== undefined) bags.library.failNextBag = config.failNextBag;
+      if (config.fields) bags.library.fields = config.fields;
+    }
+    sendJson(response, 200, bags.library.roasters);
+    return;
+  }
   if (path === "/__control/bags" && method === "GET") {
     sendJson(response, 200, bags.read(runtime.state.machineSnapshot.state.state === "espresso"));
     return;

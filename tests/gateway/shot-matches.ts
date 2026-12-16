@@ -1,5 +1,4 @@
 import { z } from "zod";
-import type { BagLibrary } from "../../src/lib/bags";
 import { minimumPostShotSummarySeconds } from "../../src/lib/dashboard-post-shot-summary";
 import { getShotDurationSeconds } from "../../src/lib/shot-history";
 import { isVisualizerEnabled } from "../../src/lib/visualizer";
@@ -10,10 +9,10 @@ import type {
   ShotListResponse,
   WorkflowRecord,
 } from "../../src/rest/types";
+import type { SimulatedBagLibrary } from "./bags";
 import type { GatewayScenarioState } from "./scenarios";
-import { type PersonalBag, ShotVisualizer } from "./shot-visualizer";
+import { type Selection, ShotVisualizer } from "./shot-visualizer";
 
-type Selection = { machine: string; account: string; bag: PersonalBag };
 type Match = Selection & {
   status: "pending" | "linked" | "review" | "access" | "unconfirmed";
   visualizerId?: string;
@@ -23,10 +22,23 @@ const pair = z.object({
   shotId: z.string().min(1),
   visualizerId: z.uuid(),
 });
-const inScope = (match: Selection, library: BagLibrary) =>
+const inScope = (match: Selection, library: SimulatedBagLibrary) =>
   library.status === "ready" &&
   match.machine === library.machine &&
   match.account === library.account;
+
+function uploadMeasurements(measurements: ShotMeasurement[], threshold: number) {
+  const frames: ShotMeasurement[] = [];
+  for (const measurement of measurements) {
+    const { substate } = measurement.machine.state;
+    if (substate === "preinfusion" || substate === "pouring") frames.push(measurement);
+    else if (frames.length) break;
+  }
+  if (!frames.length) return;
+  const start = Date.parse(frames[0].machine.timestamp);
+  const end = Date.parse(frames.at(-1)!.machine.timestamp);
+  if ((end - start) / 1000 >= threshold) return frames;
+}
 
 export class ShotMatches {
   readonly visualizer = new ShotVisualizer();
@@ -39,7 +51,7 @@ export class ShotMatches {
   private events: z.infer<typeof pair>[] = [];
   private sequence = 0;
 
-  start(library: BagLibrary, workflow: WorkflowRecord) {
+  start(library: SimulatedBagLibrary, workflow: WorkflowRecord) {
     let selection: Selection | undefined;
     if (library.status === "ready") {
       const bag = library.bags.find((candidate) => candidate.id === library.activeId);
@@ -65,14 +77,16 @@ export class ShotMatches {
     state.shots.total++;
     state.shotDetails[id] = { ...summary, measurements };
     const settings = state.visualizerSettings;
-    if (!isVisualizerEnabled(settings) || seconds < (settings.LengthThreshold ?? 5)) return;
+    if (!isVisualizerEnabled(settings)) return;
+    const frames = uploadMeasurements(measurements, settings.LengthThreshold ?? 5);
+    if (!frames) return;
     if (selection) this.matches.set(id, { ...selection, status: "pending" });
-    const event = this.visualizer.upload(id, workflow, measurements, selection?.bag);
+    const event = this.visualizer.upload(id, workflow, frames, selection);
     this.events.push(event);
     return event;
   }
 
-  receive(event: unknown, library: BagLibrary) {
+  receive(event: unknown, library: SimulatedBagLibrary) {
     const parsed = pair.safeParse(event);
     if (!parsed.success) return;
     const { shotId, visualizerId, type } = parsed.data;
@@ -131,7 +145,7 @@ export class ShotMatches {
         : "unconfirmed";
   }
 
-  history(shots: ShotListResponse, library: BagLibrary) {
+  history(shots: ShotListResponse, library: SimulatedBagLibrary) {
     return {
       ...shots,
       items: shots.items.map((shot) => {

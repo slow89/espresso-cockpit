@@ -40,6 +40,18 @@ pnpm exec playwright test --grep "shot workspace"
 - `pnpm test:browser:full`: all configured viewports and the full fake-gateway suite
 - `pnpm test:browser:real`: optional real-gateway smoke when `PLAYWRIGHT_REAL_GATEWAY_URL` is set
 
+## Decaid compatibility smoke
+
+Run `pnpm test:decaid` manually in a clean Linux x64 checkout. This runs separately from `pnpm check` and the fake browser suites, which clear `PLAYWRIGHT_REAL_GATEWAY_URL`. Only `pnpm test:browser:real` opts into a configured gateway.
+
+Use Node 22, pnpm 10 and a merged-/usr Debian host with unprivileged user and network namespaces, Bubblewrap, util-linux, net-tools, curl, Xvfb, xauth, GTK 3, libsecret and Mesa software rendering. Install dependencies with `pnpm install --frozen-lockfile` and `pnpm exec playwright install --with-deps chromium`. The launcher expects Playwright's default Linux cache or an absolute `PLAYWRIGHT_BROWSERS_PATH`.
+
+The [launcher](../scripts/test-decaid.sh) checks the SHA-256 of the [v0.9.5 Linux release](https://github.com/decentespresso/decaid/releases/tag/v0.9.5) and its startup version and commit against [6b7d11b9](https://github.com/decentespresso/decaid/tree/6b7d11b99594198d3a6f699f687684930e38dc3d). It runs Decaid and Chromium together with only loopback, a fresh temporary home, no host devices, BLE disabled and no account. It fails if isolation cannot start. Never run the inner test against a standalone gateway.
+
+Decaid serves the production build through its port 3000 redirect. The [test](../tests/decaid/smoke.ts) enables the simulated DE1 and scale through [settings](https://github.com/decentespresso/decaid/blob/v0.9.5/assets/api/rest_v1.yml), checks the browser origin and workflow response, disconnects MockScale and waits for Cockpit to reconnect it. The [scale stream](https://github.com/decentespresso/decaid/blob/v0.9.5/assets/api/websocket_v1.yml) must deliver both status changes and resume weight frames on the original socket. The test previews Londonium while Default stays loaded. Find the startup log, test output and screenshots in the printed `output/decaid.*` directory.
+
+The v0.8.8 tablet baseline remains unsupported by this smoke. It makes no claim about that version, profile writes, persistence or real hardware. Offline update checks and Wi-Fi discovery may log errors in isolation. The test does not depend on `/api/v1/info`, which can wait for system D-Bus.
+
 ## Fake gateway controls
 
 The browser suite drives `tests/gateway/server.ts`, which exposes:

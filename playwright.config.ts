@@ -43,7 +43,7 @@ export default defineConfig({
       ]
     : [
         {
-          command: `pnpm exec tsx tests/gateway/server.ts --host ${appHost} --port ${fakeGatewayPort}`,
+          command: `node --import tsx tests/gateway/server.ts --host ${appHost} --port ${fakeGatewayPort}`,
           reuseExistingServer: !isCi,
           stderr: "pipe",
           stdout: "pipe",

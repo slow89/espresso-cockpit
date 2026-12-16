@@ -2,7 +2,10 @@ import { z } from "zod";
 import type { ShotMeasurement, WorkflowRecord } from "../../src/rest/types";
 import type { SimulatedBagLibrary } from "./bags";
 
-type PersonalBag = Extract<SimulatedBagLibrary, { status: "ready" }>["bags"][number];
+export type PersonalBag = Pick<
+  Extract<SimulatedBagLibrary, { status: "ready" }>["bags"][number],
+  "id" | "name" | "roaster" | "roastDate" | "roastLevel"
+>;
 export type Selection = { machine: string; account: string; bag: PersonalBag };
 export const modeSchema = z.enum([
   "normal",
@@ -12,18 +15,19 @@ export const modeSchema = z.enum([
   "denied",
   "ignored",
   "staleRead",
+  "missingClearRead",
 ]);
 type ShotRequest = { path: string } & (
   | { method: "GET"; headers?: never; body?: never }
   | {
       method: "PATCH";
       headers: { Accept: "application/json"; "Content-Type": "application/json" };
-      body: { shot: { coffee_bag_id: string } };
+      body: { shot: { coffee_bag_id: string | null } };
     }
 );
 type Remote = {
   id: string;
-  coffee_bag_id?: string;
+  coffee_bag_id?: string | null;
   grinder_model: string;
   grinder_setting: string;
   profile_title?: string | null;
@@ -37,12 +41,21 @@ type Remote = {
 export class ShotVisualizer {
   mode: z.infer<typeof modeSchema> = "normal";
   readonly undated = { id: "30000000-0000-4000-8000-000000000000", roast_date: null };
+  readonly uploadedBag: PersonalBag = {
+    id: this.undated.id,
+    name: "Undated upload",
+    roaster: "Visualizer",
+    roastDate: null,
+    roastLevel: undefined,
+  };
   readonly requests: ShotRequest[] = [];
   private uploads = new Map<
     string,
     {
       shotId: string;
       shot: Remote;
+      scope?: Pick<Selection, "account" | "machine">;
+      revision: number;
       selection?: Selection;
       origin: "empty" | "automatic" | "unknown" | "manual" | "confirmed";
     }
@@ -54,6 +67,7 @@ export class ShotVisualizer {
     workflow: WorkflowRecord,
     measurements: ShotMeasurement[],
     selection?: Selection,
+    scope: Pick<Selection, "account" | "machine"> | undefined = selection,
   ) {
     const id = "10000000-0000-4000-8000-" + String(this.uploads.size + 1).padStart(12, "0");
     const chosen = selection && this.bagFields(selection.bag);
@@ -69,7 +83,7 @@ export class ShotVisualizer {
       telemetry: structuredClone(measurements),
     };
     if (this.mode === "automatic" || this.mode === "unknown")
-      Object.assign(shot, { coffee_bag_id: this.undated.id, roast_date: null });
+      Object.assign(shot, this.bagFields(this.uploadedBag));
     if (this.mode === "correct" && chosen) Object.assign(shot, chosen);
     const origin =
       this.mode === "unknown" || this.mode === "automatic"
@@ -77,7 +91,7 @@ export class ShotVisualizer {
         : shot.coffee_bag_id
           ? "manual"
           : "empty";
-    this.uploads.set(id, { shotId, shot, origin, selection });
+    this.uploads.set(id, { shotId, shot, origin, selection, scope, revision: 0 });
     return { type: "shotUploaded", shotId, visualizerId: id } as const;
   }
 
@@ -99,35 +113,69 @@ export class ShotVisualizer {
 
   edit(id: string, bagId: string, library: SimulatedBagLibrary) {
     const entry = this.uploads.get(id);
-    if (!entry || library.status !== "ready" || library.account !== entry.selection?.account)
+    if (
+      !entry ||
+      library.status !== "ready" ||
+      library.account !== entry.scope?.account ||
+      library.machine !== entry.scope.machine
+    )
       return;
     const bag = library.bags.find((candidate) => candidate.id === bagId);
     if (!bag) return;
     Object.assign(entry.shot, this.bagFields(bag));
     entry.origin = "manual";
+    entry.revision++;
   }
 
   receipt(id: string) {
     const entry = this.uploads.get(id);
-    return entry && { shotId: entry.shotId, origin: entry.origin };
+    return (
+      entry && {
+        shotId: entry.shotId,
+        origin: entry.origin,
+        revision: entry.revision,
+        bagId: entry.shot.coffee_bag_id ?? null,
+      }
+    );
   }
 
-  request(input: ShotRequest) {
+  request(input: ShotRequest, correction?: { revision: number; bag: PersonalBag | null }) {
     this.requests.push(input);
     const entry = this.uploads.get(input.path.slice("/shots/".length));
     if (!entry) return { status: 404 };
     const { shot } = entry;
-    if (input.method === "GET") return { status: 200, body: { ...shot } };
+    if (input.method === "GET") {
+      const body = { ...shot };
+      if (this.mode === "missingClearRead" && body.coffee_bag_id === null)
+        delete body.coffee_bag_id;
+      return { status: 200, body };
+    }
     if (this.mode === "denied") return { status: 403 };
     const bagId = input.body.shot.coffee_bag_id;
-    const bag = entry.selection?.bag;
-    if (!bag || bag.id !== bagId || (entry.origin !== "empty" && entry.origin !== "automatic"))
-      return { status: 422 };
-    const result = { ...shot, ...this.bagFields(bag) };
+    const bag = correction ? correction.bag : entry.selection?.bag;
+    if (
+      correction
+        ? correction.revision !== entry.revision
+        : !bag || (entry.origin !== "empty" && entry.origin !== "automatic")
+    )
+      return { status: 409 };
+    if ((bag?.id ?? null) !== bagId) return { status: 422 };
+    const result = { ...shot, coffee_bag_id: bagId };
+    if (bag) Object.assign(result, this.bagFields(bag));
+    else
+      for (const key of [
+        "canonical_coffee_bag_id",
+        "bean_brand",
+        "bean_type",
+        "roast_level",
+        "roast_date",
+      ])
+        Reflect.deleteProperty(result, key);
     if (this.mode === "ignored") return { status: 200, body: { ...shot } };
     if (this.mode !== "staleRead") {
       entry.shot = result;
-      entry.origin = "confirmed";
+      entry.origin = correction ? "manual" : "confirmed";
+      entry.revision++;
     }
     return { status: 200, body: result };
   }

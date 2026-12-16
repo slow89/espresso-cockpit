@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { Check, TimerReset } from "lucide-react";
 
 import { DashboardPostShotAnalysis } from "@/components/dashboard/dashboard-post-shot-analysis";
+import { ShotBagMatch } from "@/components/shot-bag-match";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -37,6 +38,7 @@ export function DashboardTabletPostShotSummary() {
 
       <aside className="max-h-[50%] shrink-0 overflow-y-auto border-t border-status-success-border/40 bg-status-success-surface/15 lg:max-h-none lg:border-l lg:border-t-0">
         <PostShotFacts model={model} />
+        {model.shotBag && <ShotBagMatch key={model.shotBag.view.extractionId} {...model.shotBag} />}
 
         {/* Keyed by localId so taste taps and any analysis are discarded with the summary. */}
         <DashboardPostShotAnalysis key={model.summary.localId} summary={model.summary} />
@@ -58,7 +60,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
         <span className="size-2 shrink-0 rounded-full bg-status-success-foreground shadow-[0_0_6px_rgba(107,231,159,0.5)]" />
         <div className="min-w-0 flex-1 font-mono text-[0.72rem] uppercase tracking-[0.08em]">
           <p className="truncate font-semibold text-foreground">{model.title}</p>
-          <p className="truncate text-muted-foreground">{model.subtitle}</p>
+          {!model.shotBag && <p className="truncate text-muted-foreground">{model.subtitle}</p>}
         </div>
 
         {model.historyShotId ? (

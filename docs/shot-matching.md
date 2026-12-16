@@ -14,4 +14,12 @@ The simulator reads the [exact Shot](https://github.com/miharekar/visualizer/blo
 
 The simulated receipt, change origin, atomic check against a manual edit and History status are fixture data. The documented Shot response does not establish who picked a bag. The plugin can [stamp a local Shot](https://github.com/decentespresso/decaid/blob/07b61bd2220908d2f201cf8c101f665f6ccb8b05/assets/plugins/visualizer.reaplugin/plugin.js#L603-L627), but that stamp alone cannot authorize an overwrite. A production integration still needs a durable extraction-to-Shot binding, authenticated account and machine scope, reliable event delivery, and protection against concurrent edits. Installed Bridge support and account access remain unverified. Simulation state resets when the fake Bridge restarts or reloads a scenario.
 
-Run `pnpm exec vitest run tests/gateway/shot-matches.test.ts` and `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/shot-matches.spec.ts --project=tablet-7-landscape --retries=0 --trace on`. Open **Shots** and refresh after delivering events. Only the loopback development fixture displays the match status.
+Run `pnpm exec vitest run tests/gateway/shot-matches.test.ts` and `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/shot-matches.spec.ts --project=tablet-7-landscape --retries=0 --trace on`. Open **Shots** after delivering events. Only the loopback development fixture displays the match status.
+
+## Correct one Shot
+
+Tap the coffee or **Assign bag** on the Post-Shot Summary or in **Shots**. The picker uses shared activation and assignment recency. Selecting a bag changes only the Shot link. **Make active** remains on Coffee bags.
+
+The simulator gives each extraction a UUID on the machine stream. A correction waits on that UUID until local persistence and a matching upload receipt. The Bridge checks the version displayed when the picker opened and the simulator checks the remote revision on write. Only the originating tab sees **Undo** while the edit remains current. Clearing a link requires an explicit null from both the update and the readback. Replay cannot retry a failed manual change.
+
+Run `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/shot-correction.spec.ts --project=tablet-7-landscape --retries=0 --trace on` with the fake Bridge. The extraction ID, compare-and-swap support and explicit clear response are simulation contracts. Live support remains unverified.

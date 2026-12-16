@@ -27,3 +27,5 @@ after UI-heavy changes, prefer running a quick browser smoke check in addition t
 before finishing, remove duplicate tailwind classes, dead branches, and redundant state introduced during the change
 
 when verifying work, prefer `pnpm check` as the default end-to-end validation command
+
+before opening any PR, run `$verify-decent` on the affected in-app paths. Include the exact command, outcome, and evidence in the PR. If blocked, describe the specific blocker. If the change leaves app behavior unchanged, explain why in-app checks do not apply.

@@ -119,7 +119,7 @@ test.describe("phone label photos", () => {
     assertNoAppErrors(browserSignals);
   });
 
-  test("reviews two photos, preserves edits and saves just the chosen label on retry", async ({
+  test("@smoke reviews two photos, preserves edits and saves just the chosen label on retry", async ({
     app,
     page,
     browser,
@@ -146,6 +146,13 @@ test.describe("phone label photos", () => {
     const provider = phone.getByRole("checkbox", { name: /Demo Vision/ });
     await expect(provider).not.toBeChecked();
     await provider.check();
+    // Reloading during the checkbox tap's heartbeat would cancel the request.
+    for (const req of await phone.requests()) {
+      if (req.url().endsWith("/api/v1/machine/heartbeat")) {
+        const response = await req.response();
+        await response?.finished();
+      }
+    }
     await phone.reload();
     await button(phone, "Add bag").click();
     await expect(phone.getByRole("radio")).toHaveCount(0);

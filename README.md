@@ -1,137 +1,90 @@
 # Espresso Cockpit
 
-Espresso Cockpit is a tablet-first skin for the Decent DE1, built on top of Streamline Gateway. It is designed for compact machine-side operation: live telemetry, recipe control, workflow management, and setup surfaces that work on a small mounted display.
+Espresso Cockpit is a tablet skin for the Decent DE1. Set your dose and target yield, tune a profile one step at a time, and watch pressure, flow, and weight as you pull a shot. [Decaid](https://github.com/decentespresso/decaid) connects Cockpit to the machine and scale.
 
-For gateway runtime, API, deployment, and browser behavior, use [tadelv/reaprime](https://github.com/tadelv/reaprime) as the source of truth.
+[Quick start](#quick-start) · [Tablet setup](#tablet-setup) · [Releases](https://github.com/slow89/espresso-cockpit/releases)
 
-## Highlights
+![Brew charts pressure, flow, weight, and temperature during a House shot with an 18 g dose and a 36 g target.](docs/screenshots/live-shot.png)
 
-- Live machine state over WebSocket
-- Typed REST client for workflows, devices, settings, and shot history
-- Portrait-tablet layout tuned for dense control surfaces
-- GitHub Release packaging for skin distribution
-- One-command tablet deployment for local hardware installs
+_All screenshots show Cockpit running against the simulated Bridge with fictional profiles and shot data._
 
-## Screenshots
+## Create a profile and try it
 
-<p align="center">
-  <img src="./docs/screenshots/dashboard-landscape.png" alt="Dashboard in before running" width="49%" />
-  <img src="./docs/screenshots/dashboard-telemetry.png" alt="Dashboard while running" width="49%" />
-</p>
+In **Profiles**, choose **+ New** to start with one step, or **Duplicate** to adapt an existing profile. Select a step and drag the ruler to change its target. **Use for next shot** lets you try the draft before you save it.
 
-<p align="center">
-  <img src="./docs/screenshots/workflows-landscape.png" alt="Workflow editor in landscape mode" width="49%" />
-  <img src="./docs/screenshots/settings-landscape.png" alt="Settings in landscape mode" width="49%" />
-</p>
+![The Daily profile editor shows four steps with Rise selected and the target pressure set to 9.0 bar.](docs/screenshots/profile-editor.png)
 
-## Tech Stack
+## Compare revisions
 
-- Vite
-- React 19
-- TanStack Router
-- TanStack Query
-- Zustand
-- visx (`@visx/grid`, `@visx/group`, `@visx/scale`, `@visx/shape`)
-- Tailwind CSS
+When you save a change to a step, Cockpit keeps the previous version. Open **History** to see what changed or go back to an earlier recipe. In this example, the latest revision raised the temperature by 1 °C across all steps and increased the third step's pressure target from 8 to 8.5 bar.
 
-## Getting Started
+![History for House shows three versions, a copy named House decaf, and the pressure, flow, and temperature curves.](docs/screenshots/profile-history.png)
 
-### Prerequisites
+## Review a shot
 
-- Node.js 22 or newer
-- `pnpm`
-- A running Streamline Gateway instance
+After a shot, compare the yield with your target and check where the pressure rose during the pour. Open **Shots** to revisit an earlier extraction.
 
-### Install
+![The post-shot summary shows the extraction curves alongside elapsed time, yield, brew ratio, and optional taste notes.](docs/screenshots/shot-review.png)
+
+## Quick start
+
+Use Node.js 22 and pnpm 10. To try Cockpit without a machine, clone the repository and start the simulated Bridge.
 
 ```bash
-pnpm install
+git clone https://github.com/slow89/espresso-cockpit.git
+cd espresso-cockpit
+pnpm install --frozen-lockfile
+node --import tsx tests/gateway/server.ts
 ```
 
-### Run the app
+In a second terminal, run this command from the repository root.
 
 ```bash
-pnpm dev
+VITE_BRIDGE_URL=http://localhost:18080 pnpm dev
 ```
 
-By default, the app targets `http://localhost:8080`, which matches the default Streamline Gateway REST and WebSocket origin used during local development.
+Open the local URL that Vite prints. **Brew** should show the House profile. To try a shot, first confirm that **Advanced Bridge** in **Setup** points to `http://localhost:18080`. Cockpit remembers saved connections. Append `?dev=true` to the Vite URL and select **Start shot simulator**.
 
-## Development Workflow
+## Tablet setup
 
-```bash
-pnpm lint
-pnpm format:check
-pnpm test
-pnpm test:browser:smoke
-pnpm check
-```
+For a real DE1, install [Decaid](https://github.com/decentespresso/decaid/releases) and connect your machine there. Cockpit calls Decaid the **Bridge**. Run `pnpm dev` to use a local Bridge on port `8080`. To switch targets, open **Setup**, expand **Advanced Bridge**, enter the REST origin, and select **Save & reconnect**.
 
-- `pnpm lint` runs `oxlint`.
-- `pnpm format:check` verifies formatting with `oxfmt`.
-- `pnpm format` rewrites files with `oxfmt`.
-- `pnpm test` runs the Vitest unit and component suite.
-- `pnpm test:browser:smoke` runs the Playwright smoke path against the repo-local fake gateway.
-- `pnpm check` is the preferred full validation command. It runs lint, format checks, tests, the production build, and browser smoke coverage.
+Cockpit disables profile editing when the [reported Bridge version](src/lib/profile-editing.ts) is below `0.8.0`. An unknown version leaves editing enabled. The [tablet test plan](.scratch/profile-authoring/issues/17-tablet-pass.md) calls for Decaid `0.8.8` or newer. Simulated tests do not establish compatibility with a particular tablet or Decaid release.
 
-For agent-oriented browser runs and targeted reruns, see [docs/agent-testing.md](./docs/agent-testing.md).
+<details>
+<summary>Install a development build on a tablet</summary>
 
-## Tablet Deployment
+The [deployment script](scripts/deploy-tablet-skin.mjs) installs Cockpit and changes the default skin. Use a trusted network. If you configure shot analysis, the archive can include its API key. Install `zip` on the development computer and set the following values in `.env` at the repository root. Replace the example hostnames with hosts the two devices can reach.
 
-Deploy the current build directly to a tablet-connected gateway with:
-
-```bash
-pnpm deploy:tablet
-```
-
-That workflow:
-
-1. builds the app
-2. packages `dist/` into a skin archive
-3. serves the archive from a temporary local HTTP server
-4. asks the gateway to install the archive
-5. checks the installed skin ID and version before setting the default
-6. verifies the default and the active WebUI server's `/manifest.json` against the packaged skin ID and version
-
-Decaid treats the full archive URL as the install source. Keep the host and port stable for updates. If the port is busy, the script tries another port and Decaid can reject the new URL. Free the original port and retry. The script never removes a skin.
-
-A failed readback stops the script. It does not undo an install or default change that the gateway already accepted.
-
-The deploy script reads `.env` from the repo root.
-
-For local tablet deploys, the script stamps `dist/manifest.json` with a unique development version based on the current time and git sha before packaging. This avoids the gateway/tablet reusing an older install under the same skin version.
-
-Required:
-
-```bash
-TABLET_GATEWAY_ORIGIN=http://192.168.68.69:8080
-```
-
-Optional:
-
-```bash
-SKIN_DEPLOY_HOST=192.168.68.51
+```dotenv
+TABLET_GATEWAY_ORIGIN=http://tablet.example:8080
+SKIN_DEPLOY_HOST=developer.example
 SKIN_DEPLOY_PORT=9000
 ```
 
-## Release Packaging
+Only `TABLET_GATEWAY_ORIGIN` is required. Run `pnpm deploy:tablet` to build and serve a uniquely versioned archive. The script checks the installed skin, the default skin, and the active WebUI's `/manifest.json` against the packaged ID and version.
 
-Production skins are distributed as GitHub Release assets. The workflow in [`.github/workflows/release.yml`](./.github/workflows/release.yml):
+Keep the archive URL stable for updates. If the port is busy, the script tries another port. Decaid can reject the changed URL. Free the original port and retry. A failed check does not undo an install or a default change. The script never removes a skin.
 
-- installs dependencies with `pnpm`
-- builds the app
-- stamps `dist/manifest.json` with the release version and repository URL
-- creates a zip archive of the built skin
-- publishes that archive to the tagged GitHub Release
+</details>
 
-Typical release flow:
+## Verification
+
+Stop the development server and simulated Bridge so Playwright can start its own servers.
 
 ```bash
-git tag v0.1.3
-git push origin v0.1.3
+pnpm exec playwright install chromium
+pnpm check
 ```
 
-Once published, the release asset can be installed through Streamline Gateway's GitHub Release skin endpoint using the repository's `owner/repo`.
+`pnpm check` runs lint, formatting checks, unit and component tests, the production build, and browser smoke tests in portrait and landscape.
 
-## Local Tooling
+Run `pnpm test:browser:smoke` for just the browser checks. For profile changes, use [`$verify-decent`](.agents/skills/verify-decent/SKILL.md) to select the affected journeys and collect screenshots and traces. See the [browser testing guide](docs/agent-testing.md) for targeted reruns.
 
-The repo includes [`.mcp.json`](./.mcp.json) for Playwright MCP, which makes it easier to exercise the UI from the local Codex workspace when a dev server is running.
+## Reference
+
+- [How saving a profile creates a revision](docs/adr/0003-save-makes-a-profile-revision.md) and [how going back works](docs/adr/0004-going-back-swaps-visibility.md)
+- [Release workflow](.github/workflows/release.yml) for publishing versioned skin archives to [GitHub Releases](https://github.com/slow89/espresso-cockpit/releases)
+- [Decaid skin guide](https://github.com/decentespresso/decaid/blob/v0.9.5/doc/Skins.md) for the Bridge API and skin installation
+
+Decaid is a separate project by Decent Espresso, licensed under the [GNU GPL v3 or later](https://github.com/decentespresso/decaid/blob/v0.9.5/LICENSE.txt).

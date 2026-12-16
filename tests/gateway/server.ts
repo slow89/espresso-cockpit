@@ -136,6 +136,35 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (path === "/__control/manual-bags" && method === "POST") {
+    const draft = await readJsonBody(request);
+    sendJson(
+      response,
+      200,
+      bags.saveBag(draft, runtime.state.machineSnapshot.state.state === "espresso"),
+    );
+    return;
+  }
+  if (path.startsWith("/__control/manual-bags/") && method === "GET") {
+    sendJson(
+      response,
+      200,
+      bags.readBag(
+        path.split("/").at(-1)!,
+        runtime.state.machineSnapshot.state.state === "espresso",
+      ),
+    );
+    return;
+  }
+  if (path === "/__control/roasters") {
+    if (method === "POST") {
+      const config = (await readJsonBody(request)) as { failNextBag?: boolean; fields?: string[] };
+      if (config.failNextBag !== undefined) bags.library.failNextBag = config.failNextBag;
+      if (config.fields) bags.library.fields = config.fields;
+    }
+    sendJson(response, 200, bags.library.roasters);
+    return;
+  }
   if (path === "/__control/bags" && method === "GET") {
     sendJson(response, 200, bags.read(runtime.state.machineSnapshot.state.state === "espresso"));
     return;

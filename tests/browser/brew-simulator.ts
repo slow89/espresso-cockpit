@@ -3,7 +3,12 @@ import { expect } from "./fixtures";
 
 const bridge = "http://127.0.0.1:18080";
 
-export async function brew(page: Page, request: APIRequestContext, minimumMs = 6500) {
+export async function brew(
+  page: Page,
+  request: APIRequestContext,
+  minimumMs = 6500,
+  dismiss = true,
+) {
   const response = page.waitForResponse(
     (r) => r.url().endsWith("/api/v1/machine/state/espresso") && r.request().method() === "PUT",
   );
@@ -18,5 +23,5 @@ export async function brew(page: Page, request: APIRequestContext, minimumMs = 6
   await page.getByRole("button", { name: "Stop shot simulator" }).click();
   const summary = page.getByTestId("dashboard-tablet-post-shot-summary");
   await expect(summary).toBeVisible();
-  await summary.getByRole("button", { name: "Done" }).click();
+  if (dismiss) await summary.getByRole("button", { name: "Done" }).click();
 }

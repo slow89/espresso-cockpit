@@ -28,6 +28,7 @@ export type TelemetrySample = Pick<
   state: MachineSnapshot["state"]["state"];
   substate: MachineSnapshot["state"]["substate"];
   elapsedSeconds: number;
+  extractionId?: string;
   shotElapsedSeconds: number | null;
   weight: number | null;
   weightFlow: number | null;
@@ -344,6 +345,9 @@ export function appendTelemetryHistory(
   return trimTelemetryHistory([
     ...telemetry,
     {
+      ...(import.meta.env.DEV && typeof snapshot.extractionId === "string"
+        ? { extractionId: snapshot.extractionId }
+        : {}),
       timestamp: snapshot.timestamp,
       pressure: snapshot.pressure,
       targetPressure: snapshot.targetPressure,

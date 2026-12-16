@@ -7,7 +7,7 @@ import { queryClient } from "@/rest/query-client";
 import { useBridgeConfigStore } from "@/stores/bridge-config-store";
 import { useMachineStore } from "@/stores/machine-store";
 
-function simulatedBags(origin: string) {
+export function simulatedBags(origin: string) {
   return (
     import.meta.env.DEV &&
     import.meta.env.VITE_FAKE_BAGS === "true" &&

@@ -169,6 +169,14 @@ export class FakeBagBridge {
     return true;
   }
 
+  recordAssignment(bagId: string) {
+    const { activeId, recentIds } = this.selection;
+    this.records.set(this.scope, {
+      activeId,
+      recentIds: [...new Set([bagId, ...recentIds])].slice(0, 4),
+    });
+  }
+
   startShot() {
     this.shots.push(this.status === "ready" ? this.selection.activeId : null);
     this.revision++;

@@ -242,3 +242,117 @@ it.each([
     }
   },
 );
+function corrections() {
+  const env = setup();
+  const { bridge, matches } = env;
+  const current = () => matches.views(bridge.read(false))[0];
+  const assign = (bagId: string, view = current()) =>
+    matches.change(
+      { ...view, action: "assign", bagId, editId: crypto.randomUUID() },
+      bridge.read(false),
+    );
+  const undo = (view = current()) =>
+    matches.change({ ...view, action: "undo", editId: view.undoId! }, bridge.read(false));
+  return { ...env, assign, undo, current };
+}
+
+it("applies a held intent to its extraction even when a second shot saves and uploads first", () => {
+  const { bridge, matches, select, first, second, brew, assign, current, undo } = corrections();
+  select(first.id);
+  matches.holdSave = true;
+  brew();
+  const before = current();
+  expect(before.shotId).toBeNull();
+  expect(assign(second.id)).toBe(true);
+  expect(assign(first.id, before)).toBe(false);
+  matches.holdSave = false;
+  const later = brew()!;
+  matches.receive(later, bridge.read(false));
+  matches.release();
+  const event = matches.inspect().events[1];
+  expect(current().shotId).toBe(event.shotId);
+  expect(current().bagId).toBe(second.id);
+  for (const delivery of [event, event, { ...event, type: "shotBackSynced" }])
+    matches.receive(delivery, bridge.read(false));
+  expect(matches.inspect().remote.map((s) => s.coffee_bag_id)).toEqual([first.id, second.id]);
+  expect(undo()).toBe(true);
+  matches.receive(event, bridge.read(false));
+  expect(matches.inspect().remote.map((s) => s.coffee_bag_id)).toEqual([first.id, null]);
+  expect(
+    matches
+      .inspect()
+      .requests.filter((r) => r.method === "PATCH")
+      .map((r) => r.body.shot),
+  ).toEqual([{ coffee_bag_id: first.id }, { coffee_bag_id: second.id }, { coffee_bag_id: null }]);
+});
+
+it("supersedes a simulated automatic bag before upload and restores that exact native link", () => {
+  const { matches, bridge, first, second, select, assign, undo, brew } = corrections();
+  select(first.id);
+  matches.visualizer.mode = "automatic";
+  const event = brew()!;
+  const original = structuredClone(matches.inspect().remote);
+  expect(assign(second.id)).toBe(true);
+  matches.receive(event, bridge.read(false));
+  expect(matches.inspect().remote[0].coffee_bag_id).toBe(second.id);
+  expect(undo()).toBe(true);
+  matches.receive(event, bridge.read(false));
+  expect(matches.inspect().remote).toEqual(original);
+});
+
+it("rejects stale assignments and Undo even when the same bag returns before readback", () => {
+  const { bridge, matches, select, first, second, brew, assign, current, undo } = corrections();
+  select(first.id);
+  const event = brew()!;
+  matches.receive(event, bridge.read(false));
+  const initial = current();
+  expect(assign(second.id)).toBe(true);
+  const edited = current();
+  expect(assign(first.id, initial)).toBe(false);
+  matches.visualizer.edit(event.visualizerId, first.id, bridge.read(false));
+  matches.visualizer.edit(event.visualizerId, second.id, bridge.read(false));
+  expect(undo(edited)).toBe(false);
+  expect(current().undoId).toBeUndefined();
+  expect(matches.inspect().remote[0].coffee_bag_id).toBe(second.id);
+  expect(assign(first.id)).toBe(true);
+  expect(undo(edited)).toBe(false);
+  expect(matches.inspect().remote[0].coffee_bag_id).toBe(first.id);
+});
+
+it("keeps a newer Visualizer assignment when a queued correction arrives", () => {
+  const { bridge, matches, select, first, second, brew, assign, current } = corrections();
+  select(first.id);
+  const event = brew()!;
+  expect(assign(second.id)).toBe(true);
+  matches.visualizer.edit(event.visualizerId, first.id, bridge.read(false));
+  matches.receive(event, bridge.read(false));
+  expect(current()).toMatchObject({ status: "review", bagId: first.id });
+  expect(matches.inspect().requests.map((r) => r.method)).toEqual(["GET"]);
+});
+
+it("keeps Undo unresolved if the readback omits the cleared field", () => {
+  const { bridge, matches, first, brew, assign, current, undo } = corrections();
+  const event = brew()!;
+  matches.receive(event, bridge.read(false));
+  expect(assign(first.id)).toBe(true);
+  matches.visualizer.mode = "missingClearRead";
+  expect(undo()).toBe(false);
+  expect(current().status).toBe("unconfirmed");
+  expect(current().undoId).toBeUndefined();
+});
+
+it.each(["ignored", "staleRead", "denied"] as const)(
+  "keeps a failed %s clear unresolved after replay",
+  (mode) => {
+    const { bridge, matches, first, brew, assign, current, undo } = corrections();
+    const event = brew()!;
+    matches.receive(event, bridge.read(false));
+    expect(assign(first.id)).toBe(true);
+    matches.visualizer.mode = mode;
+    expect(undo()).toBe(false);
+    matches.receive(event, bridge.read(false));
+    expect(current().status).toBe(mode === "denied" ? "access" : "unconfirmed");
+    expect(current().undoId).toBeUndefined();
+    expect(matches.inspect().remote[0].coffee_bag_id).toBe(first.id);
+  },
+);

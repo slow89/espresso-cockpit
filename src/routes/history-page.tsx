@@ -2,6 +2,7 @@ import { getRouteApi } from "@tanstack/react-router";
 import { RefreshCw } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
+import { useShotBags } from "@/rest/shot-bags";
 import { ShotBagMatch } from "@/components/shot-bag-match";
 import { Button } from "@/components/ui/button";
 import { TelemetryChart } from "@/components/telemetry-chart";
@@ -57,6 +58,7 @@ interface HistoryPageProps {
 
 export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPageProps) {
   const shotsQuery = useShotsQuery();
+  const bags = useShotBags();
   const shotList = shotsQuery.data ?? emptyShotList;
   const requestedSelectedShot =
     selectedShotId == null
@@ -86,7 +88,12 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
   }
 
   return (
-    <div className="app-shell overflow-hidden border-b border-border/30 bg-shell md:flex md:flex-col">
+    <div
+      className={cn(
+        "app-shell overflow-hidden border-b border-border/30 bg-shell md:flex md:flex-col",
+        bags && "max-md:overflow-y-auto",
+      )}
+    >
       {/* Top bar — matches dashboard top bar style */}
       <HistoryTopBar
         isRefreshing={isRefreshing}
@@ -124,6 +131,7 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
               <div className="divide-y divide-border/30">
                 {shotList.items.map((shot, index) => (
                   <HistoryShotRow
+                    bags={bags}
                     index={index}
                     isSelected={
                       effectiveSelectedShotId != null && shot.id === effectiveSelectedShotId
@@ -301,55 +309,73 @@ function HistoryTopBarMetric({ label, value }: HistoryTopBarMetricProps) {
 /* ─── Shot blotter row ─── */
 
 interface HistoryShotRowProps {
+  bags: ReturnType<typeof useShotBags>;
   index: number;
   isSelected: boolean;
   onSelect: () => void;
   shot: ShotRecord;
 }
 
-function HistoryShotRow({ index, isSelected, onSelect, shot }: HistoryShotRowProps) {
+function HistoryShotRow({ bags, index, isSelected, onSelect, shot }: HistoryShotRowProps) {
+  const view =
+    typeof shot.extractionId === "string" ? bags?.views.get(shot.extractionId) : undefined;
   const dose = shot.workflow?.context?.targetDoseWeight;
   const yield_ = shot.workflow?.context?.targetYield;
 
   return (
-    <button
-      className={cn(
-        "w-full px-3 py-2 text-left transition md:px-3",
-        isSelected
-          ? "bg-primary/12 shadow-[inset_3px_0_0_var(--highlight)]"
-          : "hover:bg-panel-strong/60",
-      )}
-      onClick={onSelect}
-      type="button"
-    >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 font-mono text-[0.69rem] tabular-nums uppercase tracking-[0.06em] text-muted-foreground/60 md:text-[0.7rem]">
-            {String(index + 1).padStart(2, "0")}
+    <div>
+      <button
+        id={"history-" + index}
+        aria-labelledby={
+          view
+            ? "history-" + index + " name-" + view.extractionId + " bag-" + view.extractionId
+            : undefined
+        }
+        className={cn(
+          "w-full px-3 py-2 text-left transition md:px-3",
+          isSelected
+            ? "bg-primary/12 shadow-[inset_3px_0_0_var(--highlight)]"
+            : "hover:bg-panel-strong/60",
+        )}
+        onClick={onSelect}
+        type="button"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 font-mono text-[0.69rem] tabular-nums uppercase tracking-[0.06em] text-muted-foreground/60 md:text-[0.7rem]">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <p className="truncate font-mono text-[0.79rem] font-semibold tracking-[0.02em] text-foreground md:text-[0.81rem]">
+              {getShotDisplayTitle(shot)}
+            </p>
+          </div>
+          <span className="shrink-0 font-mono text-[0.7rem] tabular-nums text-muted-foreground md:text-[0.72rem]">
+            {formatRelativeTimestamp(shot.timestamp)}
           </span>
-          <p className="truncate font-mono text-[0.79rem] font-semibold tracking-[0.02em] text-foreground md:text-[0.81rem]">
-            {getShotDisplayTitle(shot)}
-          </p>
         </div>
-        <span className="shrink-0 font-mono text-[0.7rem] tabular-nums text-muted-foreground md:text-[0.72rem]">
-          {formatRelativeTimestamp(shot.timestamp)}
-        </span>
-      </div>
 
-      <div className="mt-0.5 flex items-center gap-3 pl-6 md:pl-7">
-        <span className="truncate font-mono text-[0.72rem] text-muted-foreground/70 md:text-[0.74rem]">
-          {shot.workflow?.context?.coffeeName ?? "No coffee"}
-        </span>
-        {dose != null ? (
-          <span className="shrink-0 font-mono text-[0.72rem] tabular-nums text-muted-foreground/50 md:text-[0.74rem]">
-            {dose.toFixed(1)}g{yield_ != null ? ` / ${yield_.toFixed(1)}g` : ""}
-          </span>
-        ) : null}
-      </div>
-      {import.meta.env.DEV && import.meta.env.VITE_FAKE_BAGS === "true" && shot.bagMatch != null ? (
-        <ShotBagMatch value={shot.bagMatch} />
-      ) : null}
-    </button>
+        <div className="mt-0.5 flex items-center gap-3 pl-6 md:pl-7">
+          {!view && (
+            <span className="truncate font-mono text-[0.72rem] text-muted-foreground/70 md:text-[0.74rem]">
+              {shot.workflow?.context?.coffeeName ?? "No coffee"}
+            </span>
+          )}
+          {dose != null ? (
+            <span className="shrink-0 font-mono text-[0.72rem] tabular-nums text-muted-foreground/50 md:text-[0.74rem]">
+              {dose.toFixed(1)}g{yield_ != null ? ` / ${yield_.toFixed(1)}g` : ""}
+            </span>
+          ) : null}
+        </div>
+      </button>
+      {view && bags && view.shotId === shot.id && (
+        <ShotBagMatch
+          key={view.extractionId}
+          view={view}
+          library={bags.library}
+          origin={bags.origin}
+        />
+      )}
+    </div>
   );
 }
 

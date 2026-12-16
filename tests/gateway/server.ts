@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import http from "node:http";
 import { URL } from "node:url";
 
+import { z } from "zod";
 import { WebSocketServer, type WebSocket } from "ws";
 
 import { activationSchema } from "../../src/lib/bags";
+import { shotBagChange } from "../../src/lib/shot-bags";
 import { FakeBagBridge } from "./bags";
 import { ShotMatches } from "./shot-matches";
 import { modeSchema } from "./shot-visualizer";
@@ -41,7 +43,7 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
   water: new Set(),
 };
 
-let matches = new ShotMatches();
+let matches = new ShotMatches((id) => bags.recordAssignment(id));
 let bags = new FakeBagBridge();
 const runtime = createScenarioRuntime(defaultGatewayScenarioId);
 const gatewayPort = Number(getFlagValue("--port") ?? "18080");
@@ -222,9 +224,27 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
+  if (path === "/__control/shot-bags") {
+    if (method === "POST") {
+      const command = shotBagChange.safeParse(await readJsonBody(request));
+      sendJson(response, 200, {
+        accepted: command.success && matches.change(command.data, bags.read(false)),
+      });
+    } else sendJson(response, 200, matches.views(bags.read(false)));
+    return;
+  }
+
   if (path === "/__control/shot-matches") {
     if (method === "POST") {
       const body = await readJsonBody(request);
+      if (body?.holdSave === true) matches.holdSave = true;
+      if (body?.holdSave === false) matches.release();
+      if (body?.edit) {
+        const { visualizerId, bagId } = z
+          .object({ visualizerId: z.uuid(), bagId: z.uuid() })
+          .parse(body.edit);
+        matches.visualizer.edit(visualizerId, bagId, bags.read(false));
+      }
       if (body?.mode) matches.visualizer.mode = modeSchema.parse(body.mode);
       if (body?.event && runtime.state.visualizerSettings.AutoUpload)
         matches.receive(body.event, bags.read(false));
@@ -1029,7 +1049,7 @@ function getChannelPayload(channel: GatewayStreamChannel) {
   }
 
   if (channel === "machine") {
-    return runtime.state.machineSnapshot;
+    return { ...runtime.state.machineSnapshot, extractionId: matches.extractionId };
   }
 
   if (channel === "scale") {
@@ -1096,7 +1116,7 @@ function loadScenario(scenarioId: GatewayScenarioId) {
   runtime.scenarioId = nextRuntime.scenarioId;
   runtime.state = nextRuntime.state;
   runtime.stepIndex = nextRuntime.stepIndex;
-  matches = new ShotMatches();
+  matches = new ShotMatches((id) => bags.recordAssignment(id));
   bags = new FakeBagBridge();
   broadcastState(["devices", "display", "machine", "scale", "timeToReady", "water"]);
 }

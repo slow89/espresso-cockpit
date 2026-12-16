@@ -9,6 +9,7 @@ import {
   profileRecordSchema,
   type MachineStateChange,
   type ProfileRecord,
+  type ShotMeasurement,
 } from "../../src/rest/types";
 import {
   defaultGatewayScenarioId,
@@ -42,6 +43,8 @@ const gatewayPort = Number(getFlagValue("--port") ?? "18080");
 const gatewayHost = getFlagValue("--host") ?? "127.0.0.1";
 let shotSimulationInterval: ReturnType<typeof setInterval> | null = null;
 let shotSimulationStartedAtMs = 0;
+let measurements: ShotMeasurement[] = [];
+const uploads: { id: string; app: { data: { settings: { grinder_setting?: string } } } }[] = [];
 
 const server = http.createServer((request, response) => {
   void handleRequest(request, response).catch((error) => {
@@ -136,6 +139,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (method === "GET" && path === "/__control/state") {
     sendJson(response, 200, {
       activeFaults: runtime.activeFaults,
+      uploads,
       checkpoints: gatewayScenarios[runtime.scenarioId].expectedCheckpoints,
       lastCheckpoint: runtime.lastCheckpoint,
       scenarioId: runtime.scenarioId,
@@ -418,7 +422,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
     return;
   }
 
-  if (method === "GET" && path.startsWith("/api/v1/shots/")) {
+  if ((method === "GET" || method === "PUT") && path.startsWith("/api/v1/shots/")) {
     const shotId = decodeURIComponent(path.split("/").at(-1) ?? "");
     const shotDetail = runtime.state.shotDetails[shotId];
 
@@ -429,7 +433,22 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
       return;
     }
 
-    sendJson(response, 200, shotDetail);
+    if (method === "PUT") {
+      const patch = await readJsonBody(request);
+      if (
+        !patch ||
+        ["measurements", "timestamp", "createdAt", "updatedAt"].some((key) => key in patch) ||
+        (patch.id != null && patch.id !== shotId)
+      ) {
+        sendJson(response, 400, { error: "Invalid shot patch" });
+        return;
+      }
+      runtime.state.shotDetails[shotId] = mergeRecord(shotDetail, patch);
+      runtime.state.shots.items = runtime.state.shots.items.map((shot) =>
+        shot.id === shotId ? mergeRecord(shot, patch) : shot,
+      );
+    }
+    sendJson(response, 200, runtime.state.shotDetails[shotId]);
     return;
   }
 
@@ -984,6 +1003,7 @@ function createScenarioRuntime(scenarioId: GatewayScenarioId): GatewayRuntimeSta
 }
 
 function loadScenario(scenarioId: GatewayScenarioId) {
+  uploads.length = 0;
   const nextRuntime = createScenarioRuntime(scenarioId);
 
   runtime.activeFaults = nextRuntime.activeFaults;
@@ -1026,14 +1046,16 @@ function applyRequestedMachineState(nextState: MachineStateChange) {
 
 function startShotSimulation() {
   stopShotSimulation();
+  measurements = [];
   shotSimulationStartedAtMs = Date.now();
   applyShotSimulationTick(0);
 
   shotSimulationInterval = setInterval(() => {
     const elapsedSeconds = (Date.now() - shotSimulationStartedAtMs) / 1000;
 
-    if (elapsedSeconds >= 30) {
-      finishShotSimulation(30);
+    const duration = runtime.scenarioId === "dashboard-grind" ? 8 : 30;
+    if (elapsedSeconds >= duration) {
+      finishShotSimulation(duration);
       return;
     }
 
@@ -1054,6 +1076,31 @@ function stopShotSimulation() {
 function finishShotSimulation(elapsedSeconds: number) {
   applyShotSimulationTick(elapsedSeconds);
   stopShotSimulation();
+  const id = `sim-${shotSimulationStartedAtMs}`;
+  const timestamp = new Date(shotSimulationStartedAtMs).toISOString();
+  const workflow = structuredClone(runtime.state.workflow);
+  const summary = { id, timestamp, workflow };
+  runtime.state.shotDetails[id] = { ...summary, measurements };
+  runtime.state.shots.items.unshift(summary);
+  runtime.state.shots.total++;
+  const settings = runtime.state.visualizerSettings;
+  const firstFrame = measurements.find(
+    ({ machine }) =>
+      machine.state.substate === "preinfusion" || machine.state.substate === "pouring",
+  );
+  const uploadDuration = firstFrame
+    ? elapsedSeconds - (Date.parse(firstFrame.machine.timestamp) - shotSimulationStartedAtMs) / 1000
+    : 0;
+  if (
+    settings.AutoUpload &&
+    settings.Username &&
+    settings.Password &&
+    uploadDuration >= (settings.LengthThreshold ?? 5)
+  ) {
+    const grinder_setting = workflow.context?.grinderSetting ?? undefined;
+    uploads.push({ id, app: { data: { settings: { grinder_setting } } } });
+  }
+
   runtime.state.machineSnapshot = {
     ...runtime.state.machineSnapshot,
     flow: 0,
@@ -1110,6 +1157,7 @@ function applyShotSimulationTick(elapsedSeconds: number) {
         weightFlow: substate === "pouring" ? 1.4 : 0,
       }
     : null;
+  measurements.push({ machine: runtime.state.machineSnapshot, scale: runtime.state.scaleSnapshot });
 }
 
 function summarizeRuntime() {

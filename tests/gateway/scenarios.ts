@@ -932,6 +932,20 @@ export const gatewayScenarios = {
       },
     ],
   }),
+  "dashboard-grind": buildScenario({
+    defaultRoute: "/",
+    expectedCheckpoints: ["prep-board"],
+    faults: [],
+    scenarioId: "dashboard-grind",
+    state: buildBaseState({
+      workflow: buildWorkflow({
+        context: { grinderModel: "Lagom 01", targetDoseWeight: 18, targetYield: 36 },
+      }),
+      shotDetails: {},
+      shots: { items: [], total: 0, limit: 20, offset: 0 },
+    }),
+    steps: [],
+  }),
   "dashboard-idle": buildScenario({
     defaultRoute: "/",
     expectedCheckpoints: ["prep-board"],

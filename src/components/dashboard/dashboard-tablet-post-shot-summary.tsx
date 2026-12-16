@@ -1,3 +1,4 @@
+import { PostShotGrind } from "./post-shot-grind";
 import { Link } from "@tanstack/react-router";
 import { Check, TimerReset } from "lucide-react";
 
@@ -107,6 +108,11 @@ function PostShotFacts({ model }: PostShotFactsProps) {
         />
         <MetricBlock detail={model.targetRatioLabel} label="Ratio" value={model.ratioValue} />
       </div>
+      <PostShotGrind
+        key={model.summary.localId}
+        started={model.summary.workflow.grinderSetting}
+        shot={model.persistedShot}
+      />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { BrewGrind } from "./brew-grind";
 import { RecipePresetRow, RecipeValueControl } from "@/components/recipe/recipe-controls";
 import { DashboardTabletPrepStatus } from "@/components/dashboard/dashboard-tablet-prep-status";
 import type {
@@ -72,7 +73,7 @@ function DashboardTabletRecipeCard({
 }: DashboardTabletRecipeCardProps) {
   return (
     <section className="border-b border-border/70 px-3 py-2.5 md:col-span-2 md:px-5 md:py-2.5">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <p className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.1em] text-highlight-muted md:text-[0.85rem]">
           Recipe
         </p>
@@ -80,6 +81,7 @@ function DashboardTabletRecipeCard({
         <p className="font-mono text-[0.76rem] font-medium tabular-nums text-muted-foreground md:text-[0.88rem]">
           {drinkDetail}
         </p>
+        <BrewGrind disabled={disabled} />
       </div>
 
       <div className="mt-2 grid gap-3 md:mt-2 md:grid-cols-2 md:gap-4">

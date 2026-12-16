@@ -430,6 +430,7 @@ export function useDashboardPostShotSummaryModel() {
 
   return {
     historyShotId,
+    persistedShot: historyShotId ? latestShotQuery.data : null,
     onDismiss: dismissPostShotSummary,
     summary,
     ratioValue: actualRatio == null ? "--" : `1:${actualRatio.toFixed(1)}`,

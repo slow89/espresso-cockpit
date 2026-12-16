@@ -6,6 +6,7 @@ export const minimumPostShotSummarySeconds = 5;
 
 export type DashboardPostShotWorkflowSummary = {
   coffeeName: string | null;
+  grinderSetting?: string | null;
   name: string | null;
   profileTitle: string | null;
   targetDoseWeight: number | null;
@@ -47,6 +48,7 @@ export function buildDashboardPostShotSummary({
     startedAt: firstSample.timestamp,
     telemetry: shotTelemetry,
     workflow: {
+      grinderSetting: workflow?.context?.grinderSetting ?? null,
       coffeeName: workflow?.context?.coffeeName ?? null,
       name: workflow?.name ?? null,
       profileTitle: workflow?.profile?.title ?? null,
@@ -136,7 +138,10 @@ export function getPostShotHistoryShotId(
     return null;
   }
 
-  return latestShotTimestampMs >= summaryStartedAtMs ? latestShotId : null;
+  const end = getTimestampMs(summary.endedAt);
+  return end != null && latestShotTimestampMs >= summaryStartedAtMs && latestShotTimestampMs <= end
+    ? latestShotId
+    : null;
 }
 
 function getTimestampMs(timestamp: string | undefined) {

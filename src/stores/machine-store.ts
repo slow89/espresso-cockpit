@@ -71,6 +71,7 @@ export const useMachineStore = create<MachineState>((set, get) => ({
 
     try {
       const client = getClient();
+      let brewWorkflow: WorkflowRecord | undefined;
       const machineStream = createBridgeStream({
         createSocket: () => client.createMachineSnapshotSocket(),
         handlers: {
@@ -106,15 +107,21 @@ export const useMachineStore = create<MachineState>((set, get) => ({
             queryClient.setQueryData(bridgeQueryKeys.machineState(gatewayOrigin), snapshot);
             visualizerRuntimeStore.getState().handleSnapshot(snapshot);
 
+            const wasBrewing = isShotActiveMachinePhase(previousTelemetry.at(-1));
             if (isShotActiveMachinePhase(snapshot.state)) {
+              if (!wasBrewing) {
+                brewWorkflow = queryClient.getQueryData<WorkflowRecord>(
+                  bridgeQueryKeys.workflow(gatewayOrigin),
+                );
+              }
               dashboardUiStore.clearPostShotSummary();
             } else if (snapshot.state.state === "sleeping") {
               dashboardUiStore.clearPostShotSummary();
-            } else if (isShotActiveMachinePhase(previousTelemetry[previousTelemetry.length - 1])) {
-              dashboardUiStore.capturePostShotSummary(
-                previousTelemetry,
-                queryClient.getQueryData<WorkflowRecord>(bridgeQueryKeys.workflow(gatewayOrigin)),
-              );
+            } else if (wasBrewing) {
+              dashboardUiStore.capturePostShotSummary(previousTelemetry, brewWorkflow);
+              void queryClient.invalidateQueries({
+                queryKey: bridgeQueryKeys.shots(gatewayOrigin),
+              });
             }
 
             set({

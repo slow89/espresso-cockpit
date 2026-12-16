@@ -94,6 +94,12 @@ describe("dashboard post-shot summary", () => {
     ).toBe("shot-1");
     expect(
       getPostShotHistoryShotId(summary!, {
+        id: "next-shot",
+        timestamp: "2026-03-25T10:00:10.000Z",
+      }),
+    ).toBeNull();
+    expect(
+      getPostShotHistoryShotId(summary!, {
         id: "shot-0",
         timestamp: "2026-03-25T09:59:00.000Z",
       }),

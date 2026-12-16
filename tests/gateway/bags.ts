@@ -1,4 +1,4 @@
-import type { BagLibrary, Activation } from "../../src/lib/bags";
+import { coffeeDetails, type BagLibrary, type Activation } from "../../src/lib/bags";
 import { manualBagSchema } from "../../src/lib/manual-bag";
 import { PersonalLibrary } from "./manual-bags";
 
@@ -14,6 +14,10 @@ const personalBags = [
   name,
   roaster,
   roast_date,
+  variety: "Bourbon",
+  country: "Colombia",
+  processing: "Washed",
+  tasting_notes: "Peach, jasmine",
   notes: "Honey and stone fruit",
   image: "fixture.jpg",
   metadata: { lot: index },
@@ -91,15 +95,20 @@ export class FakeBagBridge {
     account = this.account,
     status = this.status,
     recentIds,
+    archivedIds,
   }: {
     machine?: string;
     account?: string;
     status?: BagLibrary["status"];
     recentIds?: string[];
+    archivedIds?: string[];
   }) {
     this.machine = machine;
     this.account = account;
     this.status = status;
+    if (archivedIds) {
+      for (const bag of this.visualizer) bag.archived = archivedIds.includes(bag.id);
+    }
     if (recentIds) {
       this.choiceVersion++;
       this.records.set(this.scope, { activeId: recentIds[0] ?? null, recentIds });
@@ -128,13 +137,15 @@ export class FakeBagBridge {
       extracting,
       ...this.selection,
       customFields: this.library.fields,
-      bags: this.visualizer.map(({ id, name, roaster, roast_date, roast_level, image }) => ({
+      bags: this.visualizer.map(({ id, name, roaster, roast_date, image, archived, ...rest }) => ({
+        archived,
+        details: coffeeDetails.parse(rest),
         imageExpires: image?.startsWith("data:") ? this.imageExpires : undefined,
         id,
         name,
         roaster,
         roastDate: roast_date,
-        roastLevel: roast_level,
+        roastLevel: rest.roast_level,
       })),
     } satisfies BagLibrary;
   }
@@ -146,7 +157,7 @@ export class FakeBagBridge {
       input.revision !== this.revision ||
       input.account !== this.account ||
       input.machine !== this.machine ||
-      !this.visualizer.some((bag) => bag.id === input.bagId)
+      !this.visualizer.some((bag) => bag.id === input.bagId && !bag.archived)
     )
       return false;
     this.records.set(this.scope, {

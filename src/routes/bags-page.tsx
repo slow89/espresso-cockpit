@@ -5,7 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { bagBookmark } from "@/lib/bag-link";
-import { orderBags, type BagLibrary } from "@/lib/bags";
+import { orderBags, type BagLibrary, type LibraryBag } from "@/lib/bags";
 import { isShotActiveMachinePhase } from "@/lib/telemetry";
 import { useActivateBag, useBagLibrary } from "@/rest/bags";
 import { createBridgeClient } from "@/rest/client";
@@ -61,9 +61,10 @@ type Library = Extract<BagLibrary, { status: "ready" }>;
 
 interface BagListProps {
   library: Library;
+  onNewRoast: (bag: LibraryBag) => void;
   origin: string;
 }
-function BagList({ library, origin }: BagListProps) {
+function BagList({ library, origin, onNewRoast }: BagListProps) {
   const { machine, account, revision, activeId } = library;
   const { data: snapshot } = useMachineStateQuery();
   const extracting = library.extracting || isShotActiveMachinePhase(snapshot?.state);
@@ -90,23 +91,33 @@ function BagList({ library, origin }: BagListProps) {
             {bag.roaster} · {bag.roastDate ?? "No roast date"}
           </p>
         </div>
-        {selected ? (
-          <span className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-status-success-foreground">
-            <Check aria-hidden className="size-4" /> Active
-          </span>
-        ) : (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-11 shrink-0 rounded-lg border-primary/30 px-3 font-sans text-sm tracking-normal text-primary"
-            disabled={extracting || !snapshot || activation.isPending}
-            onClick={() => activation.mutate({ machine, account, revision, bagId: bag.id })}
+        <div className="flex shrink-0 flex-col items-center">
+          {selected ? (
+            <span className="flex shrink-0 items-center gap-1 px-3 text-sm font-semibold text-status-success-foreground">
+              <Check aria-hidden className="size-4" /> Active
+            </span>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-11 shrink-0 rounded-lg border-primary/30 px-3 font-sans text-sm tracking-normal text-primary"
+              disabled={extracting || !snapshot || activation.isPending}
+              onClick={() => activation.mutate({ machine, account, revision, bagId: bag.id })}
+            >
+              {activation.isPending && activation.variables.bagId === bag.id
+                ? "Confirming…"
+                : "Make active"}
+            </Button>
+          )}
+          <button
+            type="button"
+            disabled={activation.isPending}
+            className="min-h-11 px-3 text-sm font-semibold text-highlight md:hidden"
+            onClick={() => onNewRoast(bag)}
           >
-            {activation.isPending && activation.variables.bagId === bag.id
-              ? "Confirming…"
-              : "Make active"}
-          </Button>
-        )}
+            New roast
+          </button>
+        </div>
       </li>
     );
   }
@@ -147,16 +158,19 @@ function BagList({ library, origin }: BagListProps) {
           <ul>{older.map(row)}</ul>
         </details>
       )}
-      {!library.bags.length && <p>No saved bags in Visualizer.</p>}
+      {!recent.length && !older.length && <p>No saved bags in Visualizer.</p>}
     </>
   );
 }
 
 export function BagsPage() {
   const { data, origin, simulated, loading, refresh } = useBagLibrary();
-  const [draft, setDraft] = useState<{ origin: string; machine: string; account: string } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<{
+    origin: string;
+    machine: string;
+    account: string;
+    source?: LibraryBag;
+  } | null>(null);
   const ready = data?.status === "ready" ? data : undefined;
   if (
     draft &&
@@ -171,6 +185,7 @@ export function BagsPage() {
       <ManualBagForm
         origin={origin}
         library={ready}
+        source={draft.source}
         onClose={() => {
           setDraft(null);
           void refresh();
@@ -206,6 +221,9 @@ export function BagsPage() {
             <BagList
               key={JSON.stringify([origin, data.machine, data.account])}
               library={data}
+              onNewRoast={(source) =>
+                setDraft({ origin, machine: data.machine, account: data.account, source })
+              }
               origin={origin}
             />
           ) : loading ? (

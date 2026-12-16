@@ -3,16 +3,19 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { labelFields, mergeLabel, type LabelDraft, type LabelField } from "@/lib/bag-label";
-import type { BagLibrary } from "@/lib/bags";
-import { manualBagSchema, type SavedBag } from "@/lib/manual-bag";
+import type { BagLibrary, LibraryBag } from "@/lib/bags";
+import { matchCoffee, newRoast } from "@/lib/coffee-match";
+import { parseBagForm, type SavedBag } from "@/lib/manual-bag";
 import { isShotActiveMachinePhase } from "@/lib/telemetry";
 import { readSavedBag, saveManualBag, useActivateBag } from "@/rest/bags";
 import { useMachineStateQuery } from "@/rest/queries";
 import { LabelPhotos } from "./label-photos";
+import { RoastChoices } from "./roast-choices";
 
 interface ManualBagFormProps {
   origin: string;
   library?: Extract<BagLibrary, { status: "ready" }>;
+  source?: LibraryBag;
   onClose: () => void;
 }
 
@@ -38,13 +41,19 @@ const errors = {
   failed: "Roaster saved. The bag could not be saved. Try again.",
 };
 
-export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) {
+export function ManualBagForm({ origin, library, source, onClose }: ManualBagFormProps) {
   const { data: snapshot } = useMachineStateQuery();
   const activate = useActivateBag(origin);
   const [saved, setSaved] = useState<(SavedBag & { name: string; roaster: string }) | null>(null);
 
   const [reading, setReading] = useState(false);
-  const [draft, setDraft] = useState<LabelDraft>({ values: {}, review: {} });
+  const [draft, setDraft] = useState<LabelDraft>(() =>
+    source ? newRoast(source) : { values: {}, review: {} },
+  );
+  const [sourceId, setSourceId] = useState(source?.id);
+  const matches = matchCoffee(draft.values, library?.bags ?? [], sourceId);
+  const creatingRoast = Boolean(sourceId);
+  const chooseRoast = matches.kind !== "suggestions" && matches.kind !== "new";
   const roastDate = draft.values.roast_date;
 
   function field(key: LabelField, required = false) {
@@ -101,7 +110,7 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
         : "";
   const {
     mutate,
-    isPending: busy,
+    isPending: saving,
     isError,
     data: warning,
   } = useMutation({
@@ -110,6 +119,7 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
     retry: false,
     mutationFn: submit,
   });
+  const busy = saving || activate.isPending;
   const error = isError
     ? saved
       ? "Check the Bridge connection and retry activation."
@@ -117,27 +127,17 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
     : warning;
   const disabled = busy || reading || Boolean(locked) || (!saved && unsupported.length > 0);
 
+  function reuse(bag: LibraryBag) {
+    if (!library) return;
+    const { machine, account, revision } = library;
+    activate.mutate({ machine, account, revision, bagId: bag.id }, { onSuccess: onClose });
+  }
+
   async function submit(form?: FormData) {
     if (!library) return;
     let record = saved;
     if (!record && form) {
-      const { roaster, ...coffee } = Object.fromEntries(
-        [...form].filter(([, value]) => String(value).trim()),
-      );
-      form.delete("image");
-      const { machine, account, revision } = library;
-      const draft = manualBagSchema.safeParse({
-        machine,
-        account,
-        revision,
-        roaster,
-        coffee: {
-          ...coffee,
-          metadata: Object.fromEntries(
-            Object.entries(metadata).filter(([, value]) => value.trim()),
-          ),
-        },
-      });
+      const draft = parseBagForm(form, metadata, library);
       if (!draft.success) return errors.unsupported;
       const result = await saveManualBag(origin, draft.data);
       if (result.status !== "saved") return errors[result.status];
@@ -166,7 +166,9 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
             ? busy
               ? "Confirming activation…"
               : "Saved, awaiting activation"
-            : "New coffee bag"}
+            : creatingRoast
+              ? "New roast"
+              : "New coffee bag"}
         </h1>
       </header>
       {saved && (
@@ -189,20 +191,35 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
           <fieldset disabled={busy} className="grid min-w-0 grid-cols-2 gap-x-3 gap-y-3">
             {field("roaster", true)}
             {field("name", true)}
+            <div className="col-span-2 grid grid-cols-2 gap-3">
+              {field("roast_date", creatingRoast)}
+              {!roastDate && !chooseRoast && (
+                <p className="self-end pb-1 text-sm leading-5 text-status-warning-foreground">
+                  {creatingRoast
+                    ? "Enter the new roast date."
+                    : "No roast date. You can save it undated."}
+                </p>
+              )}
+            </div>
+            <RoastChoices
+              matches={matches}
+              reuseFailed={activate.isError}
+              disabled={busy || reading || Boolean(locked)}
+              onReuse={reuse}
+              onNew={(bag) => {
+                activate.reset();
+                setDraft(newRoast(bag, draft));
+                setSourceId(bag.id);
+              }}
+            />
             {field("variety")}
             {field("country")}
             {field("processing")}
             {field("roast_level")}
-            {field("roast_date")}
-            {!roastDate && (
-              <p className="self-end pb-1 text-sm leading-5 text-status-warning-foreground">
-                No roast date. You can save it undated.
-              </p>
-            )}
             {field("tasting_notes")}
             <label className={labelClass + " col-span-2"}>
               Personal notes
-              <textarea name="notes" rows={2} className={notesClass} />
+              <textarea key={sourceId} name="notes" rows={2} className={notesClass} />
             </label>
             <details className="col-span-2 border-y border-border">
               <summary className="cursor-pointer py-3 text-sm font-semibold text-highlight">
@@ -265,7 +282,7 @@ export function ManualBagForm({ origin, library, onClose }: ManualBagFormProps) 
           className={actionClass + " flex-1"}
           form={saved ? undefined : "manual-bag"}
           type="button"
-          disabled={disabled}
+          disabled={disabled || (!saved && (chooseRoast || (creatingRoast && !roastDate)))}
           onClick={(event) => {
             const form = event.currentTarget.form;
             if (!form || form.reportValidity()) mutate(form ? new FormData(form) : undefined);

@@ -39,3 +39,11 @@ On the phone, open **Add bag**. Use **Take photo** for the rear-camera hint or *
 **Save & activate** submits only the primary image. A failed save keeps both photos for retry. Clearing photos, cancelling or saving releases the form’s temporary images. This makes no promise about provider retention. The picker refreshes temporary image links with the shared library.
 
 Run `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/label-bags.spec.ts --project=tablet-7-landscape --retries=0 --trace on`. This covers Chromium file selection in a phone viewport and a separate tablet context. Real iPhone capture over LAN HTTP, provider access and Visualizer uploads remain unverified.
+
+## Another packet or a new roast
+
+On the phone, **Make active** reuses a saved bag without a photo. Choose **New roast** beside a saved bag to copy editable coffee details and printed tasting notes into a fresh draft. Enter the roast date on the new packet. The previous date, personal notes, purchase details, metadata and photo stay with the original bag.
+
+**Add bag** checks the same fields after typing or reviewing a scan. Case and extra spaces do not matter. A known date narrows the choices. For an unknown date, pick a saved roast or enter a new date. Similar names are suggestions. An archived bag can supply details for a new roast but cannot be activated. **Reuse roast** discards draft changes. **About shared edits** explains how editing a bag in Visualizer can affect its linked Shots. Cockpit makes no shared edits.
+
+Run `CI=1 PLAYWRIGHT_REAL_GATEWAY_URL='' pnpm exec playwright test tests/browser/{manual-bags,label-bags,shot-matches}.spec.ts --project=tablet-7-landscape --retries=0 --trace on`. The simulator checks the two roast IDs and linked Shots independently.

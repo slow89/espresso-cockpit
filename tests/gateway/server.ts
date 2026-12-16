@@ -6,6 +6,8 @@ import { WebSocketServer, type WebSocket } from "ws";
 
 import { activationSchema } from "../../src/lib/bags";
 import { FakeBagBridge } from "./bags";
+import { ShotMatches } from "./shot-matches";
+import { modeSchema } from "./shot-visualizer";
 import {
   machineStateChangeSchema,
   profileRecordSchema,
@@ -39,6 +41,7 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
   water: new Set(),
 };
 
+let matches = new ShotMatches();
 let bags = new FakeBagBridge();
 const runtime = createScenarioRuntime(defaultGatewayScenarioId);
 const gatewayPort = Number(getFlagValue("--port") ?? "18080");
@@ -149,6 +152,17 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   if (path === "/__control/bag-records") {
     if (method === "POST") bags.configure((await readJsonBody(request)) ?? {});
     sendJson(response, 200, bags.inspect());
+    return;
+  }
+
+  if (path === "/__control/shot-matches") {
+    if (method === "POST") {
+      const body = await readJsonBody(request);
+      if (body?.mode) matches.visualizer.mode = modeSchema.parse(body.mode);
+      if (body?.event && runtime.state.visualizerSettings.AutoUpload)
+        matches.receive(body.event, bags.read(false));
+    }
+    sendJson(response, 200, matches.inspect());
     return;
   }
 
@@ -428,7 +442,7 @@ async function handleRequest(request: http.IncomingMessage, response: http.Serve
   }
 
   if (method === "GET" && path === "/api/v1/shots") {
-    sendJson(response, 200, runtime.state.shots);
+    sendJson(response, 200, matches.history(runtime.state.shots, bags.read(false)));
     return;
   }
 
@@ -1015,17 +1029,21 @@ function loadScenario(scenarioId: GatewayScenarioId) {
   runtime.scenarioId = nextRuntime.scenarioId;
   runtime.state = nextRuntime.state;
   runtime.stepIndex = nextRuntime.stepIndex;
+  matches = new ShotMatches();
   bags = new FakeBagBridge();
   broadcastState(["devices", "display", "machine", "scale", "timeToReady", "water"]);
 }
 
 function applyRequestedMachineState(nextState: MachineStateChange) {
   if (nextState === "espresso") {
+    if (shotSimulationInterval) return;
     bags.startShot();
+    matches.start(bags.read(true), runtime.state.workflow);
     startShotSimulation();
     return;
   }
 
+  matches.save(runtime.state);
   stopShotSimulation();
   runtime.state.machineSnapshot = {
     ...runtime.state.machineSnapshot,
@@ -1079,6 +1097,7 @@ function stopShotSimulation() {
 
 function finishShotSimulation(elapsedSeconds: number) {
   applyShotSimulationTick(elapsedSeconds);
+  matches.save(runtime.state);
   stopShotSimulation();
   runtime.state.machineSnapshot = {
     ...runtime.state.machineSnapshot,
@@ -1136,6 +1155,7 @@ function applyShotSimulationTick(elapsedSeconds: number) {
         weightFlow: substate === "pouring" ? 1.4 : 0,
       }
     : null;
+  matches.record(runtime.state.machineSnapshot, runtime.state.scaleSnapshot);
 }
 
 function summarizeRuntime() {

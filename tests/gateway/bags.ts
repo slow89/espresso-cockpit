@@ -105,6 +105,17 @@ export class FakeBagBridge {
     this.revision++;
   }
 
+  private get imageExpires() {
+    return (Math.floor((Date.now() + 5000) / 30000) + 1) * 30000;
+  }
+
+  readImage(id: string, expires: number) {
+    if (this.status !== "ready" || expires <= Date.now() || expires > this.imageExpires) return;
+    const image = this.visualizer.find((bag) => bag.id === id)?.image;
+    if (image?.startsWith("data:image/jpeg;base64,"))
+      return Buffer.from(image.split(",")[1], "base64");
+  }
+
   read(extracting: boolean): BagLibrary {
     if (this.status !== "ready") return { status: this.status };
     return {
@@ -115,7 +126,8 @@ export class FakeBagBridge {
       extracting,
       ...this.selection,
       customFields: this.library.fields,
-      bags: this.visualizer.map(({ id, name, roaster, roast_date }) => ({
+      bags: this.visualizer.map(({ id, name, roaster, roast_date, image }) => ({
+        imageExpires: image?.startsWith("data:") ? this.imageExpires : undefined,
         id,
         name,
         roaster,

@@ -37,6 +37,37 @@ test.describe("history", () => {
     }
   });
 
+  test("keeps the chart and shot summary side by side on landscape tablets", async ({
+    app,
+    browserSignals,
+    page,
+  }, testInfo) => {
+    test.skip(
+      !isTabletProject(testInfo.project.name) || !testInfo.project.name.endsWith("landscape"),
+    );
+
+    await app.gotoScenario({ scenarioId: "history-default" });
+    await page.getByRole("link", { name: "Shots", exact: true }).tap();
+    await expect(page).toHaveURL(/\/history$/);
+
+    const chart = page.getByLabel("espresso telemetry monitor");
+    const yieldValue = page.getByText("36.4 g", { exact: true });
+    await expect(chart).toBeInViewport({ ratio: 1 });
+    await expect(yieldValue).toBeInViewport({ ratio: 1 });
+    const chartBox = await chart.boundingBox();
+    const yieldBox = await yieldValue.boundingBox();
+    expect(yieldBox!.x + yieldBox!.width).toBeLessThan(chartBox!.x);
+    expect(chartBox!.height).toBeGreaterThan(page.viewportSize()!.height / 2);
+
+    const ratio = page.getByText("Target ratio", { exact: true });
+    await ratio.scrollIntoViewIfNeeded();
+    await expect(ratio).toBeInViewport();
+    await page.getByRole("button", { name: /Sweet Bloom/ }).tap();
+    await expect(page).toHaveURL(/shotId=shot-2/);
+    await expect(chart).toBeInViewport({ ratio: 1 });
+    assertNoAppErrors(browserSignals);
+  });
+
   test("recovers when the requested shot id is no longer in history", async ({
     app,
     browserSignals,

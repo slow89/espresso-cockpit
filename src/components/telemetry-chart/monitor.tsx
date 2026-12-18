@@ -107,7 +107,7 @@ export function DesktopTelemetryMonitor({
           onReset={onReset}
           onSetPreset={onSetPreset}
         />
-        <div className="mt-1.5 min-h-0 flex-1">
+        <div className="telemetry-plot mt-1.5 min-h-0 flex-1">
           <TelemetryMonitorCanvas
             density="regular"
             hoveredSample={model.hoveredSampleIndex == null ? null : model.activeSample}
@@ -769,6 +769,7 @@ function ChartXAxis({ density, maxTimelineValue, width, xScale, y }: ChartXAxisP
       ))}
 
       <text
+        className="telemetry-time-caption"
         fill={chartTheme.muted}
         fontFamily={chartTheme.mono}
         fontSize={density === "compact" ? "8.5" : "10"}

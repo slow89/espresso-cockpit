@@ -90,12 +90,11 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
   return (
     <div
       className={cn(
-        "app-shell overflow-hidden border-b border-border/30 bg-shell md:flex md:flex-col",
+        "app-shell history-layout overflow-hidden border-b border-border/30 bg-shell md:flex md:flex-col",
         bags && "max-md:overflow-y-auto",
       )}
     >
-      {/* Top bar — matches dashboard top bar style */}
-      <HistoryTopBar
+      <HistorySummary
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
         selectedShot={selectedShot}
@@ -104,7 +103,7 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
       />
 
       {/* Main workspace */}
-      <section className="flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[312px_minmax(0,1fr)]">
+      <section className="history-workspace flex min-h-0 flex-1 flex-col md:grid md:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[312px_minmax(0,1fr)]">
         {/* Shot blotter — left rail */}
         <aside className="flex min-h-0 min-w-0 flex-col border-b border-border/40 bg-panel-muted md:border-b-0 md:border-r md:border-border/40">
           {shotsQuery.error ? (
@@ -151,7 +150,7 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
         </aside>
 
         {/* Detail workspace — right pane */}
-        <div className="flex h-full min-h-0 min-w-0 flex-col">
+        <div className="history-detail flex h-full min-h-0 min-w-0 flex-col">
           {selectedShot ? (
             <HistoryDetailContent
               selectedShot={selectedShot}
@@ -206,9 +205,7 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
   );
 }
 
-/* ─── Top bar ─── */
-
-interface HistoryTopBarProps {
+interface HistorySummaryProps {
   isRefreshing: boolean;
   onRefresh: () => void;
   selectedShot: ShotDetailRecord | undefined;
@@ -216,13 +213,13 @@ interface HistoryTopBarProps {
   total: number;
 }
 
-function HistoryTopBar({
+function HistorySummary({
   isRefreshing,
   onRefresh,
   selectedShot,
   summaryShot,
   total,
-}: HistoryTopBarProps) {
+}: HistorySummaryProps) {
   const finalWeight = selectedShot ? getShotFinalWeight(selectedShot.measurements) : null;
   const durationSeconds = selectedShot ? getShotDurationSeconds(selectedShot.measurements) : null;
   const actualRatio = selectedShot ? getShotActualRatio(selectedShot) : null;
@@ -230,7 +227,7 @@ function HistoryTopBar({
 
   return (
     <section className="shrink-0 border-b border-border/40 bg-panel-strong/30 px-2 py-1 md:px-2.5 md:py-1 xl:px-3">
-      <div className="flex flex-wrap items-stretch gap-1 md:max-xl:gap-1">
+      <div className="history-summary flex flex-wrap items-stretch gap-1">
         {/* Archive label + count */}
         <div className="flex min-w-[140px] flex-1 items-center gap-2 rounded-[3px] border border-border/50 bg-panel-strong/60 px-2.5 py-1 md:flex-none md:max-w-[220px] md:max-xl:min-w-[160px]">
           <div className="min-w-0 flex-1">
@@ -266,20 +263,19 @@ function HistoryTopBar({
           </div>
         </div>
 
-        {/* Metric cells — trading ticker style */}
-        <HistoryTopBarMetric
+        <HistorySummaryMetric
           label="Time"
           value={durationSeconds == null ? "--.-s" : formatShotDuration(durationSeconds)}
         />
-        <HistoryTopBarMetric
+        <HistorySummaryMetric
           label="Yield"
           value={finalWeight == null ? "--.- g" : `${formatNumber(finalWeight)} g`}
         />
-        <HistoryTopBarMetric
+        <HistorySummaryMetric
           label="Ratio"
           value={actualRatio == null ? "--" : `1:${actualRatio.toFixed(1)}`}
         />
-        <HistoryTopBarMetric
+        <HistorySummaryMetric
           label="Dose"
           value={formatMetricValue(displayShot?.workflow?.context?.targetDoseWeight, "g", 1)}
         />
@@ -288,14 +284,14 @@ function HistoryTopBar({
   );
 }
 
-interface HistoryTopBarMetricProps {
+interface HistorySummaryMetricProps {
   label: string;
   value: string;
 }
 
-function HistoryTopBarMetric({ label, value }: HistoryTopBarMetricProps) {
+function HistorySummaryMetric({ label, value }: HistorySummaryMetricProps) {
   return (
-    <div className="min-w-[72px] flex-1 rounded-[3px] border border-border/50 bg-panel-strong/60 px-2.5 py-1 md:flex-none md:min-w-[84px] md:max-xl:px-2.5 md:max-xl:py-1">
+    <div className="history-metric min-w-[72px] flex-1 rounded-[3px] border border-border/50 bg-panel-strong/60 px-2.5 py-1 md:flex-none md:min-w-[84px] md:max-xl:px-2.5 md:max-xl:py-1">
       <p className="font-mono text-[0.68rem] font-medium uppercase tracking-[0.08em] text-muted-foreground md:max-xl:text-[0.7rem]">
         {label}
       </p>
@@ -389,7 +385,6 @@ interface HistoryDetailContentProps {
 function HistoryDetailContent({ selectedShot, selectedShotTelemetry }: HistoryDetailContentProps) {
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* Telemetry chart — takes full remaining height on tablet */}
       <div className="app-chart-shell min-h-[280px] shrink-0 overflow-hidden px-2 py-1.5 md:px-3 md:py-1.5">
         <TelemetryChart
           className="h-full rounded-[4px] border-0 bg-transparent p-0 shadow-none"
@@ -398,7 +393,6 @@ function HistoryDetailContent({ selectedShot, selectedShotTelemetry }: HistoryDe
         />
       </div>
 
-      {/* Info panels — scroll into view below chart */}
       <div className="border-t border-border/40">
         <div className="grid md:grid-cols-2">
           <HistoryInfoCell title="Profile">

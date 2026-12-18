@@ -1,11 +1,13 @@
 import { DashboardControlRail } from "@/components/dashboard/dashboard-control-rail";
 import { DashboardTabletPostShotSummary } from "@/components/dashboard/dashboard-tablet-post-shot-summary";
 import { DashboardTabletPrepBoard } from "@/components/dashboard/dashboard-tablet-prep-board";
+import { DashboardTabletPrepStatus } from "@/components/dashboard/dashboard-tablet-prep-status";
 import { DashboardTabletShotSummary } from "@/components/dashboard/dashboard-tablet-shot-summary";
 import { DashboardUtilityScreen } from "@/components/dashboard/dashboard-utility-screen";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { useMachineStore } from "@/stores/machine-store";
 import { useDashboardPresentationMode } from "./dashboard-view-model";
+import "./dashboard-landscape.css";
 
 export function DashboardWorkspace() {
   const presentationMode = useDashboardPresentationMode();
@@ -19,9 +21,14 @@ export function DashboardWorkspace() {
   }
 
   return (
-    <section className="min-h-0 flex flex-1 flex-col">
+    <section className="min-h-0 flex flex-1 flex-col" data-brew-mode={presentationMode}>
+      {presentationMode === "shot" && (
+        <div className="brew-shot-status hidden shrink-0">
+          <DashboardTabletPrepStatus />
+        </div>
+      )}
       <div
-        className="hidden h-full min-h-0 flex-1 xl:grid xl:grid-cols-[296px_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)] xl:overflow-hidden"
+        className="brew-desktop hidden h-full min-h-0 flex-1 xl:grid xl:grid-cols-[296px_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)] xl:overflow-hidden"
         data-testid="dashboard-desktop-workspace"
       >
         <DashboardControlRail />
@@ -32,7 +39,7 @@ export function DashboardWorkspace() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col xl:hidden">
+      <div className="brew-tablet flex min-h-0 flex-1 flex-col xl:hidden">
         {presentationMode === "shot" ? (
           <DashboardTabletShotWorkspace />
         ) : presentationMode === "post-shot" ? (

@@ -7,12 +7,12 @@ import {
 } from "./fixtures";
 
 test.describe("dashboard", () => {
-  function usesTabletDashboardLayout(projectName: string) {
+  function usesTabletShotLayout(projectName: string) {
     return projectName === "tablet-sm-portrait" || projectName === "tablet-7-landscape";
   }
 
   function isTabletProject(projectName: string) {
-    return usesTabletDashboardLayout(projectName) || projectName === "tablet-sm-landscape";
+    return usesTabletShotLayout(projectName) || projectName === "tablet-sm-landscape";
   }
 
   test("@smoke renders the idle tablet workspace without layout regressions", async ({
@@ -25,7 +25,7 @@ test.describe("dashboard", () => {
       scenarioId: "dashboard-idle",
     });
 
-    if (usesTabletDashboardLayout(testInfo.project.name)) {
+    if (isTabletProject(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
     } else {
       await expect(page.getByTestId("dashboard-desktop-workspace")).toBeVisible();
@@ -50,13 +50,13 @@ test.describe("dashboard", () => {
       scenarioId: "dashboard-active-shot",
     });
 
-    if (usesTabletDashboardLayout(testInfo.project.name)) {
+    if (isTabletProject(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
     } else {
       await expect(page.getByTestId("dashboard-desktop-workspace")).toBeVisible();
     }
     await app.advanceStep();
-    if (usesTabletDashboardLayout(testInfo.project.name)) {
+    if (usesTabletShotLayout(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-shot-workspace")).toBeVisible();
       await expect(page.getByTestId("dashboard-shot-summary")).toBeVisible();
     } else {
@@ -74,12 +74,48 @@ test.describe("dashboard", () => {
     }
   });
 
+  test("@smoke keeps the landscape presets and machine status in reach through a shot", async ({
+    app,
+    browserSignals,
+    page,
+  }, testInfo) => {
+    test.skip(!["tablet-7-landscape", "tablet-sm-landscape"].includes(testInfo.project.name));
+
+    await app.gotoScenario({ route: "/", scenarioId: "dashboard-active-shot" });
+    const board = page.getByTestId("dashboard-tablet-prep-board");
+    const status = page.getByTestId("dashboard-tablet-prep-status");
+    await expect(status).toContainText("Idle / Ready");
+    await expect(status).toBeInViewport({ ratio: 1 });
+    const ready = await status.boundingBox();
+
+    const controls = board.getByRole("group").getByRole("button");
+    await expect(controls).toHaveCount(36);
+    for (const control of await controls.all()) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      const box = await control.boundingBox();
+      expect(Math.min(box?.height ?? 0, box?.width ?? 0)).toBeGreaterThanOrEqual(48);
+    }
+
+    await board.getByRole("button", { name: "200ml" }).tap();
+    await expect.poll(async () => (await app.readWorkflow()).hotWaterData?.volume).toBe(200);
+    await expect(status).toContainText("Idle / Ready");
+    expect(await status.boundingBox()).toEqual(ready);
+
+    await app.advanceStep();
+    await expect(status).toContainText("Espresso / Pouring");
+    expect(await status.boundingBox()).toEqual(ready);
+    await expect(page.getByRole("button", { name: "Tare" })).toBeInViewport({ ratio: 1 });
+    await expect(page.getByRole("button", { name: "Use dose" })).toBeInViewport({ ratio: 1 });
+    await assertBottomNavReachable(page);
+    assertNoAppErrors(browserSignals);
+  });
+
   test("starts a simulator shot from the dashboard dev control", async ({
     app,
     browserSignals,
     page,
   }, testInfo) => {
-    test.skip(!usesTabletDashboardLayout(testInfo.project.name));
+    test.skip(!usesTabletShotLayout(testInfo.project.name));
 
     await app.gotoScenario({
       route: "/?dev=true",
@@ -109,7 +145,7 @@ test.describe("dashboard", () => {
 
     await expect(page.getByTestId("dashboard-sleep-screen")).toBeVisible();
     await page.getByRole("button", { name: "Turn on machine" }).click({ noWaitAfter: true });
-    if (usesTabletDashboardLayout(testInfo.project.name)) {
+    if (isTabletProject(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
     } else {
       await expect(page.getByTestId("dashboard-desktop-workspace")).toBeVisible();
@@ -125,7 +161,7 @@ test.describe("dashboard", () => {
     browserSignals,
     page,
   }, testInfo) => {
-    test.skip(!usesTabletDashboardLayout(testInfo.project.name));
+    test.skip(!usesTabletShotLayout(testInfo.project.name));
 
     await app.gotoScenario({
       route: "/",
@@ -216,7 +252,7 @@ test.describe("dashboard", () => {
 
     await app.advanceStep();
     await expect(page.getByRole("button", { name: "Sleep machine" })).toBeVisible();
-    if (usesTabletDashboardLayout(testInfo.project.name)) {
+    if (isTabletProject(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
     } else {
       await expect(page.getByTestId("dashboard-desktop-workspace")).toBeVisible();

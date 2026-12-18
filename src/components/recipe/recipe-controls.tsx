@@ -99,6 +99,7 @@ export function RecipeValueControl({
 }
 
 interface RecipePresetRowProps {
+  activeItemClassName?: string;
   activePresetValue: number;
   align?: "center" | "left";
   className?: string;
@@ -109,6 +110,7 @@ interface RecipePresetRowProps {
 }
 
 export function RecipePresetRow({
+  activeItemClassName,
   activePresetValue,
   align = "center",
   className,
@@ -131,7 +133,7 @@ export function RecipePresetRow({
             "rounded-[4px] border font-mono tabular-nums transition",
             align === "left" ? "px-1.5 py-1.5 text-left" : "px-1 py-1.5 text-center",
             isPresetActive(activePresetValue, preset.value)
-              ? "border-highlight/60 bg-highlight/15 text-foreground"
+              ? ["border-highlight/60 bg-highlight/15 text-foreground", activeItemClassName]
               : "border-border/50 hover:border-border hover:bg-panel-strong/60 hover:text-foreground",
             itemClassName,
           )}

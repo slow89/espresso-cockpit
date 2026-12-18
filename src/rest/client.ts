@@ -170,8 +170,8 @@ export function createBridgeClient(baseUrl: string) {
     async getMachineState() {
       return request("/api/v1/machine/state", machineSnapshotSchema);
     },
-    async getWorkflow() {
-      return request("/api/v1/workflow", workflowRecordSchema);
+    async getWorkflow(options?: Pick<RequestInit, "cache" | "signal">) {
+      return request("/api/v1/workflow", workflowRecordSchema, options);
     },
     async updateWorkflow(patch: Record<string, unknown>) {
       return request("/api/v1/workflow", workflowRecordSchema, {

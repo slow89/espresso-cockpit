@@ -1200,7 +1200,7 @@ function applyRequestedMachineState(nextState: MachineStateChange) {
   if (nextState === "espresso") {
     if (shotSimulationInterval) return;
     bags.startShot();
-    matches.start(bags.read(true), runtime.state.workflow);
+    matches.start(bags.read(true));
     startShotSimulation();
     return;
   }

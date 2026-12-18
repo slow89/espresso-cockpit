@@ -30,8 +30,8 @@ type ShotRequest = { path: string } & (
 type Remote = {
   id: string;
   coffee_bag_id?: string | null;
-  grinder_model: string;
-  grinder_setting: string;
+  grinder_model?: string;
+  grinder_setting?: string;
   profile_title?: string | null;
   bean_weight?: number | null;
   drink_weight?: number | null;
@@ -100,8 +100,8 @@ export class ShotVisualizer {
     const chosen = selection && this.bagFields(selection.bag);
     const shot: Remote = {
       id,
-      grinder_model: "Fixture mill",
-      grinder_setting: "4.2",
+      grinder_model: workflow.context?.grinderModel ?? undefined,
+      grinder_setting: workflow.context?.grinderSetting ?? undefined,
       profile_title: workflow.profile?.title,
       bean_weight: workflow.context?.targetDoseWeight,
       drink_weight: measurements.at(-1)?.scale?.weight ?? 36,

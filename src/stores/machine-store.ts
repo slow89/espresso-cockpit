@@ -115,6 +115,12 @@ export const useMachineStore = create<MachineState>((set, get) => ({
                 previousTelemetry,
                 queryClient.getQueryData<WorkflowRecord>(bridgeQueryKeys.workflow(gatewayOrigin)),
               );
+              void queryClient.invalidateQueries({
+                queryKey: bridgeQueryKeys.workflow(gatewayOrigin),
+              });
+              void queryClient.invalidateQueries({
+                queryKey: bridgeQueryKeys.shots(gatewayOrigin),
+              });
             }
 
             set({

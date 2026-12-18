@@ -5,6 +5,9 @@ import { DashboardPostShotAnalysis } from "@/components/dashboard/dashboard-post
 import { ShotBagMatch } from "@/components/shot-bag-match";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { Button } from "@/components/ui/button";
+import { getPostShotHistoryShotId } from "@/lib/dashboard-post-shot-summary";
+import { grindLabel } from "@/lib/grind";
+import { useShotQuery } from "@/rest/queries";
 import { cn } from "@/lib/utils";
 import { useDashboardPostShotSummaryModel } from "./dashboard-view-model";
 
@@ -52,6 +55,16 @@ interface PostShotFactsProps {
 }
 
 function PostShotFacts({ model }: PostShotFactsProps) {
+  const { data, isError } = useShotQuery(model.historyShotId);
+  const extractionId = model.telemetry.at(-1)?.extractionId;
+  const matched =
+    !isError &&
+    data?.id &&
+    data.id === model.historyShotId &&
+    (extractionId
+      ? data.extractionId === extractionId
+      : getPostShotHistoryShotId(model.summary, data) === data.id);
+  const saved = matched ? grindLabel(data.workflow?.context?.grinderSetting) : "Unknown";
   return (
     <div className="border-b border-border/60 px-3 py-2.5 md:px-4">
       <p className="sr-only">Shot complete</p>
@@ -108,6 +121,10 @@ function PostShotFacts({ model }: PostShotFactsProps) {
           value={model.yieldValue}
         />
         <MetricBlock detail={model.targetRatioLabel} label="Ratio" value={model.ratioValue} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-border/60 pt-2 font-mono text-xs tabular-nums">
+        <span className="font-semibold uppercase tracking-wider text-muted-foreground">Grind</span>
+        <span>Saved · {saved}</span>
       </div>
     </div>
   );

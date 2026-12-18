@@ -136,7 +136,10 @@ export function getPostShotHistoryShotId(
     return null;
   }
 
-  return latestShotTimestampMs >= summaryStartedAtMs ? latestShotId : null;
+  const end = getTimestampMs(summary.endedAt);
+  return end != null && latestShotTimestampMs >= summaryStartedAtMs && latestShotTimestampMs <= end
+    ? latestShotId
+    : null;
 }
 
 function getTimestampMs(timestamp: string | undefined) {

@@ -9,7 +9,6 @@ import type {
   ScaleSnapshot,
   ShotMeasurement,
   ShotListResponse,
-  WorkflowRecord,
 } from "../../src/rest/types";
 import type { SimulatedBagLibrary } from "./bags";
 import type { GatewayScenarioState } from "./scenarios";
@@ -61,7 +60,7 @@ function uploadMeasurements(measurements: ShotMeasurement[], threshold: number) 
 export class ShotMatches {
   offline = false;
   private delayed?: { extractionId: string; version: string; result: Reply };
-  private extraction?: { match?: Match; workflow: WorkflowRecord; measurements: ShotMeasurement[] };
+  private extraction?: { match?: Match; measurements: ShotMeasurement[] };
   private matches = new Map<string, Match>();
   private saved = new Map<string, Match>();
   private events: z.infer<typeof pair>[] = [];
@@ -122,7 +121,7 @@ export class ShotMatches {
     return this.extraction?.match?.extractionId;
   }
 
-  start(library: SimulatedBagLibrary, workflow: WorkflowRecord) {
+  start(library: SimulatedBagLibrary) {
     let match: Match | undefined;
     if (library.status === "ready") {
       const bag = library.bags.find((candidate) => candidate.id === library.activeId) ?? null;
@@ -137,7 +136,7 @@ export class ShotMatches {
         revision: 0,
       };
     }
-    this.extraction = { match, workflow: structuredClone(workflow), measurements: [] };
+    this.extraction = { match, measurements: [] };
   }
 
   record(machine: MachineSnapshot, scale: ScaleSnapshot | null) {
@@ -147,7 +146,8 @@ export class ShotMatches {
 
   save(state: GatewayScenarioState) {
     if (!this.extraction) return;
-    const { match, measurements, workflow } = this.extraction;
+    const { match, measurements } = this.extraction;
+    const workflow = structuredClone(state.workflow);
     this.extraction = undefined;
     if ((getShotDurationSeconds(measurements) ?? 0) < minimumPostShotSummarySeconds) return;
     const settings = state.visualizerSettings;

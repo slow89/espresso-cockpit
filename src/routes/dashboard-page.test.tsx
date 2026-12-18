@@ -36,6 +36,7 @@ vi.mock("@/lib/shot-analysis", async () => {
 const queryMocks = vi.hoisted(() => ({
   useBridgeSettingsQuery: vi.fn(),
   useLatestShotQuery: vi.fn(),
+  useShotQuery: vi.fn(),
   useMachineStateQuery: vi.fn(),
   useRequestMachineStateMutation: vi.fn(),
   useTareScaleMutation: vi.fn(),
@@ -64,9 +65,11 @@ vi.mock("@/rest/queries", async () => {
     ...actual,
     useBridgeSettingsQuery: queryMocks.useBridgeSettingsQuery,
     useLatestShotQuery: queryMocks.useLatestShotQuery,
+    useShotQuery: queryMocks.useShotQuery,
     useMachineStateQuery: queryMocks.useMachineStateQuery,
     useRequestMachineStateMutation: queryMocks.useRequestMachineStateMutation,
     useTareScaleMutation: queryMocks.useTareScaleMutation,
+    useRefreshWorkflowMutation: () => ({ isPending: false }),
     useUpdateWorkflowMutation: queryMocks.useUpdateWorkflowMutation,
     useWorkflowQuery: queryMocks.useWorkflowQuery,
   };
@@ -142,6 +145,7 @@ describe("DashboardPage", () => {
       },
       error: null,
     });
+    queryMocks.useShotQuery.mockReturnValue({ data: null });
     queryMocks.useLatestShotQuery.mockReturnValue({
       data: null,
       error: null,
@@ -754,7 +758,11 @@ describe("DashboardPage", () => {
     expect(screen.getByTestId("dashboard-tablet-prep-board")).toBeInTheDocument();
   });
 
-  it("enables the shot history link once the bridge exposes the persisted shot", () => {
+  it.each([
+    ["shot-42", "2026-03-25T10:00:01.000Z", "6.8"],
+    ["other-shot", "2026-03-25T10:00:01.000Z", "Unknown"],
+    ["shot-42", "2026-03-25T10:00:28.000Z", "Unknown"],
+  ])("links to shot-42 and checks the grind for detail %s at %s", (id, timestamp, expected) => {
     queryMocks.useMachineStateQuery.mockReturnValue({
       data: buildSnapshot("idle"),
       error: null,
@@ -768,22 +776,13 @@ describe("DashboardPage", () => {
       error: null,
       isPending: false,
     });
-    useDashboardUiStore.getState().capturePostShotSummary(
-      [
-        buildTelemetrySample("espresso", "preparingForShot", {
-          shotElapsedSeconds: 0,
-          timestamp: "2026-03-25T10:00:00.000Z",
-        }),
-        buildTelemetrySample("espresso", "pouring", {
-          shotElapsedSeconds: 6,
-          timestamp: "2026-03-25T10:00:06.000Z",
-        }),
-      ],
-      queryMocks.useWorkflowQuery().data,
-    );
-
+    capturePostShotSummaryFixture();
+    queryMocks.useShotQuery.mockReturnValue({
+      data: { id, timestamp, workflow: { context: { grinderSetting: "6.8" } } },
+    });
     render(<DashboardPage />);
 
+    expect(screen.getByText("Saved · " + expected)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Shots" })).toHaveAttribute(
       "href",
       "/history?shotId=shot-42",

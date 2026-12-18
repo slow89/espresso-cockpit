@@ -15,7 +15,7 @@ function setup() {
       [seconds, "pouring"],
     ]);
   function brewFrames(frames: [number, string][]) {
-    matches.start(bridge.read(false), state.workflow);
+    matches.start(bridge.read(false));
     for (const [elapsed, substate] of frames) {
       matches.record(
         {

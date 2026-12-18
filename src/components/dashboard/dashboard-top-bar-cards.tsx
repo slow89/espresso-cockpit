@@ -222,13 +222,13 @@ export function ScaleStatusCard() {
   return (
     <div
       className={cn(
-        "min-w-[200px] flex-[1.1] rounded-[4px] border px-3 py-1.5 md:flex-none md:max-w-[380px]",
+        "min-w-[200px] flex-[1.1] rounded-[4px] border px-3 py-1.5 md:flex-none md:w-[380px]",
         isScaleDisconnected
           ? "border-2 border-destructive/60 bg-destructive/10"
           : "border-border bg-panel-strong/80",
       )}
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 md:grid-cols-[minmax(0,1fr)_8ch_auto] md:items-center">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <p
@@ -267,13 +267,13 @@ export function ScaleStatusCard() {
           )}
         </div>
 
-        <p className="col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums text-foreground md:col-start-2 md:row-start-1 md:justify-self-end md:text-[1.05rem] md:max-xl:text-[1.2rem]">
+        <p className="col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums text-foreground md:text-[1.05rem] md:max-xl:text-[1.2rem]">
           {formatScaleWeight(weight)}
         </p>
 
         {isScaleDisconnected ? (
           <Button
-            className="col-start-2 row-span-2 row-start-1 h-full min-h-0 rounded-[4px] border-destructive/40 bg-destructive/10 px-4 font-mono text-[0.81rem] font-semibold text-destructive hover:bg-destructive/15 md:col-start-3 md:row-span-1"
+            className="col-start-2 row-span-2 row-start-1 h-full min-h-0 rounded-[4px] border-destructive/40 bg-destructive/10 px-4 font-mono text-[0.81rem] font-semibold text-destructive hover:bg-destructive/15"
             disabled={devicesConnection !== "live" || scanningDevices}
             onClick={handleRefreshScale}
             size="sm"
@@ -282,7 +282,7 @@ export function ScaleStatusCard() {
             {scanningDevices ? "Scanning" : "Refresh"}
           </Button>
         ) : (
-          <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-stretch gap-1 self-stretch justify-self-end md:col-start-3 md:row-span-1">
+          <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-stretch gap-1 self-stretch justify-self-end">
             <Button
               className="h-full min-h-0 min-w-[70px] rounded-[4px] border-status-info-border bg-status-info-surface px-4 font-mono text-[0.81rem] font-semibold text-status-info-foreground hover:brightness-110"
               disabled={!hasLiveScale || tareScaleMutation.isPending}

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "check": "pnpm lint && pnpm format:check && pnpm test && pnpm build && pnpm test:browser:smoke",
+    "check": "pnpm lint && pnpm format:check && pnpm test && pnpm build && node scripts/check-brew-css.mjs && pnpm test:browser:smoke",
     "deploy:tablet": "pnpm build && node scripts/deploy-tablet-skin.mjs",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",

@@ -6,12 +6,12 @@ import { useShotBags } from "@/rest/shot-bags";
 import { ShotBagMatch } from "@/components/shot-bag-match";
 import { Button } from "@/components/ui/button";
 import { TelemetryChart } from "@/components/telemetry-chart";
+import { getPostShotDurationSeconds } from "@/lib/dashboard-post-shot-summary";
 import { formatBrewRatio } from "@/lib/recipe-utils";
 import {
   adaptShotMeasurementsToTelemetry,
   getShotActualRatio,
   getShotDisplayTitle,
-  getShotDurationSeconds,
   getShotFinalWeight,
 } from "@/lib/shot-history";
 import { cn, formatNumber, formatRelativeTimestamp } from "@/lib/utils";
@@ -98,6 +98,7 @@ export function HistoryPage({ onSelectShotId, selectedShotId = null }: HistoryPa
         isRefreshing={isRefreshing}
         onRefresh={handleRefresh}
         selectedShot={selectedShot}
+        telemetry={selectedShotTelemetry}
         summaryShot={effectiveSelectedShot}
         total={shotList.total}
       />
@@ -209,6 +210,7 @@ interface HistorySummaryProps {
   isRefreshing: boolean;
   onRefresh: () => void;
   selectedShot: ShotDetailRecord | undefined;
+  telemetry: ReturnType<typeof adaptShotMeasurementsToTelemetry>;
   summaryShot: ShotRecord | null;
   total: number;
 }
@@ -218,11 +220,14 @@ function HistorySummary({
   onRefresh,
   selectedShot,
   summaryShot,
+  telemetry,
   total,
 }: HistorySummaryProps) {
-  const finalWeight = selectedShot ? getShotFinalWeight(selectedShot.measurements) : null;
-  const durationSeconds = selectedShot ? getShotDurationSeconds(selectedShot.measurements) : null;
-  const actualRatio = selectedShot ? getShotActualRatio(selectedShot) : null;
+  const finalWeight = selectedShot
+    ? getShotFinalWeight(selectedShot.measurements, telemetry)
+    : null;
+  const durationSeconds = getPostShotDurationSeconds(telemetry);
+  const actualRatio = selectedShot ? getShotActualRatio(selectedShot, finalWeight) : null;
   const displayShot = selectedShot ?? summaryShot;
 
   return (
@@ -386,11 +391,7 @@ function HistoryDetailContent({ selectedShot, selectedShotTelemetry }: HistoryDe
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="app-chart-shell min-h-[280px] shrink-0 overflow-hidden px-2 py-1.5 md:px-3 md:py-1.5">
-        <TelemetryChart
-          className="h-full rounded-[4px] border-0 bg-transparent p-0 shadow-none"
-          data={selectedShotTelemetry}
-          layout="desktop"
-        />
+        <TelemetryChart key={selectedShot.id} data={selectedShotTelemetry} frozen />
       </div>
 
       <div className="border-t border-border/40">

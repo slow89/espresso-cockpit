@@ -1,51 +1,27 @@
 import type { ShotDetailRecord, ShotMeasurement, ShotRecord } from "@/rest/types";
 import type { TelemetrySample } from "@/lib/telemetry";
 
+import {
+  getPostShotDurationSeconds,
+  getPostShotFinalWeight,
+  getShotReviewTelemetry,
+} from "./dashboard-post-shot-summary";
+
 export function adaptShotMeasurementsToTelemetry(
   measurements: ShotMeasurement[],
 ): TelemetrySample[] {
-  const relevantMeasurements = trimTrailingIdleMeasurements(measurements);
-  const firstTimestampMs = getTimestampMs(relevantMeasurements[0]?.machine.timestamp);
-  const shotStartTimestampMs =
-    getTimestampMs(
-      relevantMeasurements.find((measurement) => measurement.machine.state.state === "espresso")
-        ?.machine.timestamp,
-    ) ?? firstTimestampMs;
-
-  return relevantMeasurements.map((measurement) => {
-    const currentTimestampMs = getTimestampMs(measurement.machine.timestamp);
-    const elapsedSeconds =
-      firstTimestampMs == null || currentTimestampMs == null
-        ? 0
-        : Math.max(0, (currentTimestampMs - firstTimestampMs) / 1000);
-    const timerValue = measurement.scale?.timerValue;
-    const shotElapsedSeconds =
-      typeof timerValue === "number" && Number.isFinite(timerValue)
-        ? Math.max(0, timerValue / 1000)
-        : shotStartTimestampMs == null || currentTimestampMs == null
-          ? null
-          : Math.max(0, (currentTimestampMs - shotStartTimestampMs) / 1000);
-
-    return {
-      timestamp: measurement.machine.timestamp,
-      pressure: measurement.machine.pressure,
-      targetPressure: measurement.machine.targetPressure,
-      flow: measurement.machine.flow,
-      targetFlow: measurement.machine.targetFlow,
-      mixTemperature: measurement.machine.mixTemperature,
-      targetMixTemperature: measurement.machine.targetMixTemperature,
-      groupTemperature: measurement.machine.groupTemperature,
-      targetGroupTemperature: measurement.machine.targetGroupTemperature,
-      steamTemperature: measurement.machine.steamTemperature,
-      profileFrame: measurement.machine.profileFrame,
-      state: measurement.machine.state.state,
-      substate: measurement.machine.state.substate,
-      elapsedSeconds,
-      shotElapsedSeconds,
-      weight: measurement.scale?.weight ?? null,
-      weightFlow: measurement.scale?.weightFlow ?? null,
-    };
-  });
+  return getShotReviewTelemetry(
+    measurements.map(({ machine, scale }) => ({
+      ...machine,
+      state: machine.state.state,
+      substate: machine.state.substate,
+      elapsedSeconds: 0,
+      shotElapsedSeconds: null,
+      scaleTimestamp: scale?.timestamp,
+      weight: scale?.weight ?? null,
+      weightFlow: scale?.weightFlow ?? null,
+    })),
+  );
 }
 
 export function getShotDisplayTitle(shot: Pick<ShotRecord, "workflow"> | ShotDetailRecord) {
@@ -53,41 +29,36 @@ export function getShotDisplayTitle(shot: Pick<ShotRecord, "workflow"> | ShotDet
 }
 
 export function getShotDurationSeconds(measurements: ShotMeasurement[]) {
-  const maxTimerValue = measurements.reduce<number | null>((currentMax, measurement) => {
-    const timerValue = measurement.scale?.timerValue;
-
-    if (timerValue == null || Number.isNaN(timerValue)) {
-      return currentMax;
-    }
-
-    return currentMax == null ? timerValue : Math.max(currentMax, timerValue);
-  }, null);
-
-  if (maxTimerValue != null) {
-    return Math.max(0, maxTimerValue / 1000);
-  }
-
-  const telemetry = adaptShotMeasurementsToTelemetry(measurements);
-  const latestTelemetry = telemetry[telemetry.length - 1];
-
-  return latestTelemetry?.shotElapsedSeconds ?? latestTelemetry?.elapsedSeconds ?? null;
+  return getPostShotDurationSeconds(adaptShotMeasurementsToTelemetry(measurements));
 }
 
-export function getShotFinalWeight(measurements: ShotMeasurement[]) {
-  for (let index = measurements.length - 1; index >= 0; index -= 1) {
-    const weight = measurements[index]?.scale?.weight;
+export function getShotFinalWeight(
+  measurements: ShotMeasurement[],
+  telemetry = adaptShotMeasurementsToTelemetry(measurements),
+) {
+  const end = telemetry.at(-1);
+  if (!end) return null;
 
-    if (typeof weight === "number" && Number.isFinite(weight)) {
-      return weight;
+  let weight = getPostShotFinalWeight(telemetry);
+  let latest = Date.parse(end.timestamp);
+  for (let i = measurements.length - 1; i >= 0; i--) {
+    const { machine, scale } = measurements[i]!;
+    if (machine.state.state === "espresso") break;
+    if (scale?.weight == null || !Number.isFinite(scale.weight)) continue;
+    const time = Date.parse(scale.timestamp);
+    if (time > latest) {
+      weight = scale.weight;
+      latest = time;
     }
   }
-
-  return null;
+  return weight;
 }
 
-export function getShotActualRatio(shot: Pick<ShotDetailRecord, "measurements" | "workflow">) {
+export function getShotActualRatio(
+  shot: Pick<ShotDetailRecord, "measurements" | "workflow">,
+  finalWeight = getShotFinalWeight(shot.measurements),
+) {
   const dose = shot.workflow?.context?.targetDoseWeight;
-  const finalWeight = getShotFinalWeight(shot.measurements);
 
   if (
     dose == null ||
@@ -100,30 +71,4 @@ export function getShotActualRatio(shot: Pick<ShotDetailRecord, "measurements" |
   }
 
   return finalWeight / dose;
-}
-
-function trimTrailingIdleMeasurements(measurements: ShotMeasurement[]) {
-  let lastEspressoIndex = -1;
-
-  measurements.forEach((measurement, index) => {
-    if (measurement.machine.state.state === "espresso") {
-      lastEspressoIndex = index;
-    }
-  });
-
-  if (lastEspressoIndex === -1) {
-    return measurements;
-  }
-
-  return measurements.slice(0, lastEspressoIndex + 1);
-}
-
-function getTimestampMs(timestamp: string | undefined) {
-  if (!timestamp) {
-    return null;
-  }
-
-  const value = new Date(timestamp).getTime();
-
-  return Number.isNaN(value) ? null : value;
 }

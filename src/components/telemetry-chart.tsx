@@ -10,6 +10,7 @@ import {
 } from "@/lib/telemetry";
 import { useTelemetryChartStore } from "@/stores/telemetry-chart-store";
 
+import { ShotReview } from "@/components/telemetry-chart/shot-review";
 import { TelemetryConfigOverlay } from "@/components/telemetry-chart/config";
 import {
   DesktopTelemetryMonitor,
@@ -23,17 +24,15 @@ import type {
 interface TelemetryChartProps {
   className?: string;
   data: TelemetrySample[];
-  /** The data is a finished recording, so skip the live-shot pulse and glow. */
   frozen?: boolean;
   layout?: TelemetryLayoutMode;
 }
 
-export function TelemetryChart({
-  className,
-  data,
-  frozen = false,
-  layout = "auto",
-}: TelemetryChartProps) {
+export function TelemetryChart(props: TelemetryChartProps) {
+  return props.frozen ? <ShotReview data={props.data} /> : <LiveTelemetryChart {...props} />;
+}
+
+function LiveTelemetryChart({ className, data, layout = "auto" }: TelemetryChartProps) {
   const activePreset = useTelemetryChartStore((state) => state.activePreset);
   const laneVisibility = useTelemetryChartStore((state) => state.laneVisibility);
   const resetToDefaultPreset = useTelemetryChartStore((state) => state.resetToDefaultPreset);
@@ -57,7 +56,7 @@ export function TelemetryChart({
     .map((seriesId) => getTelemetrySeriesDefinition(seriesId))
     .filter((series): series is TelemetrySeriesDefinition => series != null);
   const summarySeries = selectedSeries.filter((series) => laneVisibility[series.family]);
-  const isLive = !frozen && usesShotTimeline && timelineSamples.length > 0;
+  const isLive = usesShotTimeline && timelineSamples.length > 0;
   const model = {
     activePreset,
     activeSample,

@@ -509,7 +509,7 @@ function getCompactSeriesDetail(
   return delta == null ? "Live" : delta;
 }
 
-function formatMachinePhase(state: string, substate: string) {
+export function formatMachinePhase(state: string, substate: string) {
   if (substate && substate !== state) {
     return `${startCase(state)} / ${startCase(substate)}`;
   }

@@ -24,16 +24,11 @@ export function DashboardTabletPostShotSummary() {
 
   return (
     <div
-      className="flex h-full min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]"
+      className="brew-review flex h-full min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]"
       data-testid="dashboard-tablet-post-shot-summary"
     >
       <div className="min-h-[280px] flex-1 overflow-hidden px-2 py-2 md:px-3 md:py-3 lg:min-h-0">
-        <TelemetryChart
-          className="h-full rounded-[4px] border-0 bg-transparent p-0 shadow-none"
-          data={model.telemetry}
-          frozen
-          layout="tablet"
-        />
+        <TelemetryChart key={model.summary.localId} data={model.telemetry} frozen />
       </div>
 
       <aside className="max-h-[50%] shrink-0 overflow-y-auto border-t border-status-success-border/40 bg-status-success-surface/15 lg:max-h-none lg:border-l lg:border-t-0">
@@ -66,7 +61,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
         {model.historyShotId ? (
           <Button
             asChild
-            className="h-10 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
+            className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             size="sm"
             variant="secondary"
           >
@@ -77,7 +72,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
           </Button>
         ) : (
           <Button
-            className="h-10 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
+            className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             disabled
             size="sm"
             variant="secondary"
@@ -88,7 +83,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
         )}
 
         <Button
-          className="h-10 rounded-[4px] border-status-success-border bg-status-success-surface px-2.5 font-mono text-[0.74rem] font-semibold text-status-success-foreground hover:brightness-110"
+          className="h-11 rounded-[4px] border-status-success-border bg-status-success-surface px-2.5 font-mono text-[0.74rem] font-semibold text-status-success-foreground hover:brightness-110"
           onClick={model.onDismiss}
           size="sm"
           variant="outline"

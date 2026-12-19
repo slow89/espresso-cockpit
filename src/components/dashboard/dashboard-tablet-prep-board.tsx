@@ -61,7 +61,7 @@ function DashboardTabletRecipeCard({
 }: DashboardTabletRecipeCardProps) {
   return (
     <section className="border-b border-border/70 px-3 py-2.5 md:col-span-2 md:px-5 md:py-2.5">
-      <div className="flex items-center gap-2">
+      <div className="brew-recipe-heading flex items-center gap-2">
         <p className="font-mono text-[0.74rem] font-semibold uppercase tracking-[0.1em] text-highlight-muted md:text-[0.85rem]">
           Recipe
         </p>

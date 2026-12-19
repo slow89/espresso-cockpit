@@ -293,6 +293,11 @@ describe("DashboardPage", () => {
     render(<DashboardPage />);
 
     expect(screen.getByText("Paired")).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Scale\s*Paired$/);
+    expect(screen.getByText("82%")).toBeInTheDocument();
+    act(() => useDevicesStore.setState({ scanning: true }));
+    expect(status).toHaveTextContent(/^Scale\s*Paired$/);
     expect(screen.getByText("18.2 g")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tare" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
@@ -329,7 +334,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("button", { name: "Tare" })).not.toBeInTheDocument();
   });
 
-  it("shows the paired scale as offline when the scale stream reports disconnected", () => {
+  it("distinguishes a disconnected scale, an active scan and a connection attempt", () => {
     useScaleStore.setState({
       scaleConnection: "live",
       scaleMessage: {
@@ -353,11 +358,29 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(screen.getByText("Scale off")).toBeInTheDocument();
-    expect(screen.getByText("Connection lost")).toBeInTheDocument();
+    expect(screen.getByText("Scale disconnected")).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Scale disconnected$/);
+    expect(screen.queryByText("Scale off")).not.toBeInTheDocument();
+    expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
     expect(screen.getByText("--.- g")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Tare" })).not.toBeInTheDocument();
+
+    act(() => useDevicesStore.setState({ scanning: true }));
+    expect(status).toHaveTextContent(/scanning/i);
+    expect(screen.getByRole("button", { name: "Scanning…" })).toBeDisabled();
+    expect(screen.getByText("Scale disconnected")).toBeInTheDocument();
+
+    act(() =>
+      useDevicesStore.setState({
+        scanning: false,
+        connectionStatus: { phase: "connectingScale", foundMachines: [], foundScales: [] },
+      }),
+    );
+    expect(status).toHaveTextContent(/^Connecting scale$/);
+    expect(screen.queryByText("Scanning…")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
   });
 
   it("does not show a stale connected scale row as paired without scale stream proof", () => {
@@ -382,8 +405,8 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(screen.getByText("No signal")).toBeInTheDocument();
-    expect(screen.getByText("Connection lost")).toBeInTheDocument();
+    expect(screen.getByText("No scale signal")).toBeInTheDocument();
+    expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
     expect(screen.getByText("--.- g")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.queryByText("Paired")).not.toBeInTheDocument();

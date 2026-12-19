@@ -195,6 +195,30 @@ test.describe("dashboard", () => {
     await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
   });
 
+  test("keeps Sleep in reach when the scale disconnects on narrow screens", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await app.gotoScenario({ route: "/", scenarioId: "dashboard-idle" });
+    const sleep = page.getByRole("button", { name: "Sleep machine" });
+    await expect(page.getByRole("button", { name: "Use dose" })).toBeInViewport({
+      ratio: 1,
+      timeout: 20000,
+    });
+    await page.evaluate(() => document.fonts.ready);
+    await expect(sleep).toBeInViewport({ ratio: 1 });
+    const connected = await sleep.boundingBox();
+    expect.soft(connected?.height ?? 0).toBeGreaterThanOrEqual(44);
+
+    await app.loadScenario("dashboard-no-scale");
+    await expect(page.getByRole("button", { name: "Refresh" })).toBeInViewport({ ratio: 1 });
+    await expect(sleep).toBeInViewport({ ratio: 1 });
+    expect(await sleep.boundingBox()).toEqual(connected);
+    assertNoAppErrors(browserSignals);
+  });
+
   test("surfaces unpaired-scale guidance on tablet", async ({ app, browserSignals, page }) => {
     await app.gotoScenario({
       route: "/",

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DashboardTabletShotSummary } from "@/components/dashboard/dashboard-tablet-shot-summary";
 import { useDashboardControlPanelModel } from "@/components/dashboard/dashboard-view-model";
 import { ShotAnalysisError } from "@/lib/shot-analysis";
 import type { TelemetrySample } from "@/lib/telemetry";
@@ -509,6 +510,109 @@ describe("DashboardPage", () => {
         ],
       },
     });
+  });
+
+  it("waits for the current shot and a matching live reading before showing measured yield", () => {
+    queryMocks.useMachineStateQuery.mockReturnValue({ data: buildSnapshot("espresso") });
+    const shot = buildTelemetrySample("espresso", "preinfusion", {
+      timestamp: "2026-03-25T10:00:00.000Z",
+    });
+    useScaleStore.setState({
+      scaleConnection: "live",
+      scaleMessage: { timestamp: "2026-03-25T09:59:00.000Z", weight: 39.2 },
+    });
+    render(<DashboardPage />);
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("No reading");
+    expect(cup).toHaveTextContent("Target 36 g");
+    expect(cup).not.toHaveTextContent(/39\.2|left|over|1:/);
+    act(() => useMachineStore.setState({ telemetry: [shot] }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() => useScaleStore.setState({ scaleMessage: { timestamp: "invalid", weight: 39.2 } }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() => useScaleStore.setState({ scaleMessage: { timestamp: shot.timestamp, weight: 0 } }));
+    expect(cup).toHaveTextContent("36.0 g left");
+    act(() => useMachineStore.setState({ liveConnection: "idle" }));
+    expect(cup).toHaveTextContent("No reading");
+  });
+
+  it.each([
+    [35.94, "35.9", "0.1 g left"],
+    [36.05, "36.0", "0.0 g left"],
+    [36.06, "36.1", "0.1 g over"],
+  ] as const)(
+    "compares the displayed weight with the goal at %s g",
+    (weight, actual, remaining) => {
+      const timestamp = "2026-03-25T10:00:00.000Z";
+      useScaleStore.setState({ scaleConnection: "live", scaleMessage: { timestamp, weight } });
+      render(<DashboardTabletShotSummary startedAt={timestamp} />);
+      const cup = screen.getByTestId("dashboard-shot-summary");
+      expect(cup).toHaveTextContent(remaining);
+      expect(cup).toHaveTextContent(`${actual} g of 36 g`);
+    },
+  );
+
+  it("tracks a changed target, equality and overshoot without requesting a stop", () => {
+    const reading = { timestamp: "2026-03-25T10:00:00.000Z", weight: 28.9 };
+    useScaleStore.setState({ scaleConnection: "live", scaleMessage: reading });
+    const { rerender } = render(
+      <DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />,
+    );
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("7.1 g left");
+    expect(cup).toHaveTextContent("28.9 g of 36 g");
+
+    queryMocks.useWorkflowQuery.mockReturnValue({ data: { context: { targetYield: 30.5 } } });
+    rerender(<DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />);
+    expect(cup).toHaveTextContent("1.6 g left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 30.5 } }));
+    expect(cup).toHaveTextContent("0.0 g left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 31.2 } }));
+    expect(cup).toHaveTextContent("0.7 g over");
+    expect(cup).toHaveTextContent("31.2 g of 30.5 g");
+    expect(requestMachineStateMutate).not.toHaveBeenCalled();
+    expect(tareScaleMutate).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes a missing scale or target from a measured zero", () => {
+    const { rerender } = render(
+      <DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />,
+    );
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("No reading");
+    expect(cup).toHaveTextContent("Target 36 g");
+    const reading = { timestamp: "2026-03-25T10:00:00.000Z", weight: 0 };
+    act(() => useScaleStore.setState({ scaleConnection: "live", scaleMessage: reading }));
+    expect(cup).toHaveTextContent("36.0 g left");
+    act(() => useScaleStore.setState({ scaleConnection: "error" }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() =>
+      useScaleStore.setState({ scaleConnection: "live", scaleMessage: { status: "disconnected" } }),
+    );
+    expect(cup).not.toHaveTextContent("left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 12.3 } }));
+    for (const targetYield of [undefined, 0, -1]) {
+      queryMocks.useWorkflowQuery.mockReturnValue({ data: { context: { targetYield } } });
+      rerender(<DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />);
+      expect(cup).toHaveTextContent("12.3 g");
+      expect(cup).toHaveTextContent("No target");
+      expect(cup).not.toHaveTextContent("left");
+    }
+  });
+
+  it("shows only the current espresso segment after a quick restart", () => {
+    queryMocks.useMachineStateQuery.mockReturnValue({ data: buildSnapshot("espresso") });
+    useMachineStore.setState({
+      telemetry: [
+        buildTelemetrySample("espresso", "pouring", { shotElapsedSeconds: 19 }),
+        buildTelemetrySample("idle"),
+        buildTelemetrySample("espresso", "preparingForShot", { shotElapsedSeconds: 0 }),
+      ],
+    });
+    render(<DashboardPage />);
+    expect(
+      within(screen.getByTestId("dashboard-tablet-shot-workspace")).getByTestId("telemetry-chart"),
+    ).toHaveTextContent("samples:1");
   });
 
   it("switches tablet focus to telemetry when telemetry reports an espresso shot", async () => {

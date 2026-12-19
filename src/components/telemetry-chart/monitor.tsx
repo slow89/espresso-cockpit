@@ -1,4 +1,4 @@
-import type { PointerEvent } from "react";
+import { useId, type PointerEvent } from "react";
 
 import { GridColumns, GridRows } from "@visx/grid";
 import { Group } from "@visx/group";
@@ -60,7 +60,10 @@ export function TabletTelemetryMonitor({
     <>
       <CompactMonitorBar
         activePreset={model.activePreset}
-        items={buildMonitorStatusItems(model)}
+        items={buildMonitorStatusItems({
+          activeSample: model.isLive ? model.latestSample : model.activeSample,
+          usesShotTimeline: model.usesShotTimeline,
+        })}
         onOpenConfig={onOpenConfig}
       />
 
@@ -186,14 +189,22 @@ function TelemetryMonitorCanvas({
   timelineSamples,
   usesShotTimeline,
 }: TelemetryMonitorCanvasProps) {
+  const chartId = useId();
   const [containerRef, containerSize] = useElementSize<HTMLDivElement>();
   const chartMetrics = getUnifiedChartMetrics(density, containerSize);
 
   const visibleSeries = selectedSeries.filter(
     (series) => series.family !== "progress" && laneVisibility[series.family],
   );
-  const leftSeries = visibleSeries.filter((s) => axisFamilyMapping[s.family] === "left");
-  const rightSeries = visibleSeries.filter((s) => axisFamilyMapping[s.family] === "right");
+  const focus = isLive && density === "compact";
+  function axisFor(series: TelemetrySeriesDefinition) {
+    return focus && series.family === "flow" ? "right" : axisFamilyMapping[series.family];
+  }
+  const leftSeries = visibleSeries.filter((s) => axisFor(s) === "left");
+  const rightSeries = visibleSeries.filter((s) => axisFor(s) === "right");
+  if (focus) {
+    rightSeries.sort((a, b) => Number(b.family === "flow") - Number(a.family === "flow"));
+  }
 
   const leftDomain = getAxisDomain("left", leftSeries, timelineSamples);
   const rightDomain = getAxisDomain("right", rightSeries, timelineSamples);
@@ -278,7 +289,7 @@ function TelemetryMonitorCanvas({
         <defs>
           {allColors.map((color) => (
             <filter
-              id={getGlowFilterId(color)}
+              id={`${chartId}-${getGlowFilterId(color)}`}
               key={`filter-${color}`}
               filterUnits="userSpaceOnUse"
               x={-chartMetrics.margin.left}
@@ -398,6 +409,9 @@ function TelemetryMonitorCanvas({
             return (
               <AreaClosed
                 data={timelineSamples}
+                defined={
+                  focus ? (sample: TelemetrySample) => series.accessor(sample) != null : undefined
+                }
                 key={`area-${series.id}`}
                 fill={`url(#${getAreaGradientId(series.id)})`}
                 x={(sample: TelemetrySample) => xScale(getSampleXValue(sample, usesShotTimeline))}
@@ -410,13 +424,18 @@ function TelemetryMonitorCanvas({
 
           {/* Data lines */}
           {visibleSeries.map((series) => {
+            const primary = series.id === "pressure" || series.id === "flow";
+            const strokeWidth = series.strokeStyle === "dashed" ? 1 : 1.5;
             const yScale = getSeriesScale(series);
             const domain = getSeriesDomain(series);
             return (
               <LinePath
                 data={timelineSamples}
+                defined={
+                  focus ? (sample: TelemetrySample) => series.accessor(sample) != null : undefined
+                }
                 key={series.id}
-                filter={`url(#${getGlowFilterId(series.color)})`}
+                filter={`url(#${chartId}-${getGlowFilterId(series.color)})`}
                 stroke={series.color}
                 strokeDasharray={
                   series.strokeStyle === "dashed"
@@ -427,15 +446,8 @@ function TelemetryMonitorCanvas({
                 }
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeWidth={
-                  series.strokeStyle === "dashed"
-                    ? density === "compact"
-                      ? 1
-                      : 1.5
-                    : density === "compact"
-                      ? 1.5
-                      : 2
-                }
+                strokeOpacity={focus && !primary ? 0.38 : 1}
+                strokeWidth={focus && primary ? 3 : strokeWidth + (density === "compact" ? 0 : 0.5)}
                 x={(sample: TelemetrySample) => xScale(getSampleXValue(sample, usesShotTimeline))}
                 y={(sample: TelemetrySample) => yScale(series.accessor(sample) ?? domain[0])}
               />
@@ -446,7 +458,8 @@ function TelemetryMonitorCanvas({
           {isLive && lastSample
             ? solidSeries.map((series) => {
                 const value = series.accessor(lastSample);
-                if (value == null) return null;
+                if (value == null || (focus && series.id !== "pressure" && series.id !== "flow"))
+                  return null;
                 const yScale = getSeriesScale(series);
                 const cx = xScale(getSampleXValue(lastSample, usesShotTimeline));
                 const cy = yScale(value);
@@ -467,7 +480,7 @@ function TelemetryMonitorCanvas({
                       cy={cy}
                       r={density === "compact" ? 2.5 : 3}
                       fill={series.color}
-                      filter={`url(#${getGlowFilterId(series.color)})`}
+                      filter={`url(#${chartId}-${getGlowFilterId(series.color)})`}
                     />
                   </g>
                 );
@@ -534,7 +547,7 @@ function TelemetryMonitorCanvas({
                     cy={yScale(value)}
                     r={density === "compact" ? 3 : 3.5}
                     fill={series.color}
-                    filter={`url(#${getGlowFilterId(series.color)})`}
+                    filter={`url(#${chartId}-${getGlowFilterId(series.color)})`}
                   />
                 );
               })

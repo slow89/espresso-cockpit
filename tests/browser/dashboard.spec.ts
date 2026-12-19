@@ -273,6 +273,110 @@ test.describe("dashboard", () => {
     await expect(page.getByTestId("dashboard-tablet-prep-board")).toBeVisible();
   });
 
+  test("keeps a disconnected scale visible through a pull and clears it on reconnect", async ({
+    app,
+    browserSignals,
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "tablet-7-landscape");
+    let scale: WebSocketRoute | undefined;
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      scale = socket;
+    });
+    await app.gotoScenario({ route: "/", scenarioId: "dashboard-active-shot" });
+    await expect.poll(() => Boolean(scale)).toBe(true);
+    const reading = JSON.stringify({ timestamp: "2026-03-28T20:00:08.000Z", weight: 15.4 });
+    scale!.send(reading);
+    const weight = page.getByText("15.4 g", { exact: true });
+    await expect(weight).toBeVisible();
+    scale!.send(JSON.stringify({ status: "disconnected" }));
+    const warning = page.getByText("Scale disconnected", { exact: true });
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(weight).toHaveCount(0);
+    await expect(page.getByText("--.- g", { exact: true })).toHaveCount(0);
+
+    await app.advanceStep();
+    const cup = page.getByTestId("dashboard-shot-summary");
+    await expect(cup).toContainText("No reading");
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    for (const [width, height] of [
+      [1024, 600],
+      [800, 480],
+      [390, 844],
+      [320, 640],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(warning).toBeInViewport({ ratio: 1 });
+      await expect(refresh).toBeInViewport({ ratio: 1 });
+      const labelRight = await warning.evaluate((label) => {
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getBoundingClientRect().right;
+      });
+      const button = await refresh.boundingBox();
+      expect(labelRight).toBeLessThanOrEqual(button!.x);
+      expect(Math.min(button!.width, button!.height)).toBeGreaterThanOrEqual(48);
+    }
+    await page.setViewportSize({ width: 1024, height: 600 });
+    scale!.send(reading);
+    await expect(warning).toHaveCount(0);
+    await expect(cup).toContainText("15.4 g of 36 g");
+    await expect(page.getByRole("button", { name: "Tare" })).toBeVisible();
+
+    scale!.send(JSON.stringify({ status: "disconnected" }));
+    await expect(warning).toBeVisible();
+    await expect(weight).toHaveCount(0);
+    await expect(cup).toContainText("No reading");
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("keeps Refresh focused and announces a scale scan once", async ({
+    app,
+    browserSignals,
+    page,
+  }, testInfo) => {
+    test.skip(testInfo.project.name !== "tablet-7-landscape");
+    let devices: WebSocketRoute;
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      socket.send(JSON.stringify({ status: "disconnected" }));
+    });
+    function reportScan(scanning: boolean) {
+      devices.send(
+        JSON.stringify({
+          devices: [{ id: "scale-1", type: "scale", name: "Scale", state: "disconnected" }],
+          scanning,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+    await page.routeWebSocket("**/ws/v1/devices", (socket) => {
+      devices = socket;
+      reportScan(false);
+    });
+    await app.gotoScenario({ route: "/", scenarioId: "dashboard-idle" });
+    const status = page.getByRole("status").filter({ hasText: "Scale disconnected" });
+    const refresh = page.getByRole("button", { name: "Refresh" });
+    await expect(status).toHaveText("Scale disconnected");
+    await refresh.press("Enter");
+    await expect(refresh).toHaveText("Refresh");
+    reportScan(true);
+    await expect(refresh).toBeDisabled();
+    await expect(refresh).toBeFocused();
+    await expect(refresh).toHaveText("Scanning…");
+    reportScan(true);
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("button", { name: "Sleep machine" })).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(refresh).toBeFocused();
+    await expect(status).toHaveText("Scale disconnected Scanning…");
+    expect((await page.locator("body").ariaSnapshot()).match(/Scanning…/g)).toHaveLength(1);
+    reportScan(false);
+    await expect(status).toHaveText("Scale disconnected");
+    await expect(refresh).toBeEnabled();
+    await expect(refresh).toBeFocused();
+    assertNoAppErrors(browserSignals);
+  });
+
   test("keeps Sleep in reach when the scale disconnects on narrow screens", async ({
     app,
     browserSignals,

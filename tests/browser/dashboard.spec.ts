@@ -1,3 +1,4 @@
+import type { WebSocketRoute } from "@playwright/test";
 import {
   assertBottomNavReachable,
   assertNoAppErrors,
@@ -58,7 +59,10 @@ test.describe("dashboard", () => {
     await app.advanceStep();
     if (usesTabletShotLayout(testInfo.project.name)) {
       await expect(page.getByTestId("dashboard-tablet-shot-workspace")).toBeVisible();
-      await expect(page.getByTestId("dashboard-shot-summary")).toBeVisible();
+      const cup = page.getByTestId("dashboard-shot-summary");
+      await expect(cup).toBeInViewport({ ratio: 1 });
+      await expect(cup).toContainText("20.6 g left");
+      await expect(cup).toContainText("15.4 g of 36 g");
     } else {
       await expect(page.getByTestId("dashboard-desktop-workspace")).toBeVisible();
       await expect(
@@ -72,6 +76,65 @@ test.describe("dashboard", () => {
     if (isTabletProject(testInfo.project.name)) {
       await expect(page).toHaveScreenshot("dashboard-shot-active.png");
     }
+  });
+
+  test("shows current yield and phase even before a new chart band fits its label", async ({
+    app,
+    page,
+    browserSignals,
+  }, testInfo) => {
+    test.skip(!usesTabletShotLayout(testInfo.project.name));
+    let machine: WebSocketRoute | undefined;
+    let scale: WebSocketRoute | undefined;
+    await page.routeWebSocket("**/ws/v1/machine/snapshot", (socket) => {
+      machine = socket;
+    });
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      scale = socket;
+    });
+    const stamp = (seconds: number) =>
+      new Date(Date.UTC(2026, 2, 28, 20, 0, seconds)).toISOString();
+    const initial = { timestamp: stamp(0), state: { state: "espresso", substate: "preinfusion" } };
+    let snapshot: object;
+    await page.route("**/api/v1/machine/state", async (route) => {
+      const response = await route.fetch();
+      snapshot = { ...(await response.json()), ...initial };
+      await route.fulfill({ response, json: snapshot });
+    });
+    await app.gotoScenario({ route: "/", scenarioId: "dashboard-idle" });
+    const cup = page.getByTestId("dashboard-shot-summary");
+    await expect(cup).toBeVisible();
+    await expect.poll(() => Boolean(machine && scale)).toBe(true);
+    scale!.send(JSON.stringify({ timestamp: stamp(-60), weight: 39.2 }));
+    await expect(page.getByText("39.2 g", { exact: true }).first()).toBeVisible();
+    await expect(cup).toContainText("No reading");
+    await expect(cup).toContainText("Target 36 g");
+    await expect(cup).not.toContainText(/39\.2|left|over|1:/);
+    await expect(
+      page.getByTestId("dashboard-tablet-shot-workspace").locator('[data-reading="Timeline"]'),
+    ).toContainText("—");
+    const phase = page.getByTestId("dashboard-tablet-prep-status");
+    for (let second = 0; second <= 12; second++) {
+      machine!.send(JSON.stringify({ ...snapshot!, timestamp: stamp(second) }));
+    }
+    await expect(phase.getByText("Espresso / Preinfusion")).toBeInViewport();
+    await expect(cup).toContainText("No reading");
+    machine!.send(
+      JSON.stringify({
+        ...snapshot!,
+        timestamp: stamp(13),
+        state: { state: "espresso", substate: "pouring" },
+      }),
+    );
+    const pouring = phase.getByText("Espresso / Pouring");
+    await expect(pouring).toBeInViewport({ ratio: 1 });
+    expect(
+      await pouring.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
+    ).toBeGreaterThanOrEqual(14);
+    scale!.send(JSON.stringify({ timestamp: stamp(14), weight: 36.05 }));
+    await expect(cup).toContainText("36.0 g of 36 g");
+    await expect(cup).toContainText("0.0 g left");
+    assertNoAppErrors(browserSignals);
   });
 
   test("@smoke keeps the landscape presets and machine status in reach through a shot", async ({
@@ -178,6 +241,7 @@ test.describe("dashboard", () => {
     const summary = page.getByTestId("dashboard-tablet-post-shot-summary");
 
     await expect(summary).toBeVisible();
+    await expect(page.getByTestId("dashboard-shot-summary")).toHaveCount(0);
     await expect(summary.getByText("House")).toBeVisible();
     await expect(summary.getByText("6.0s")).toBeVisible();
     await expect(summary.getByText("18.6 g")).toBeVisible();

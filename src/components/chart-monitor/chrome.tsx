@@ -45,6 +45,7 @@ export function CompactMonitorBar({
       {items.map((item, index) => (
         <div
           className="min-w-0 flex-1 rounded-[3px] border border-border/50 bg-panel-strong/60 px-2 py-1 md:max-xl:px-2.5 md:max-xl:py-1"
+          data-reading={item.label}
           key={`${item.label}-${index}`}
           title={item.detail}
         >

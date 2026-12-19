@@ -181,7 +181,7 @@ export function buildMonitorStatusItems({
       label: usesShotTimeline ? "Shot time" : "Timeline",
       value: activeSample
         ? formatTelemetryClock(getSampleXValue(activeSample, usesShotTimeline))
-        : "0:00.0",
+        : "—",
     },
     ...compactReadouts.map((series) => ({
       detail: getCompactSeriesDetail(series, activeSample),

@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { Droplets, Pause, Pencil, Play, Power, Scale } from "lucide-react";
+import { Droplets, Pause, Pencil, Play, Power, Scale, TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { roundValue } from "@/lib/recipe-utils";
@@ -218,22 +218,53 @@ export function ScaleStatusCard() {
   }
 
   return (
-    <div className="min-w-[min(100%,350px)] flex-[1.1] rounded-[4px] border border-border bg-panel-strong/80 px-3 py-1.5 md:flex-none md:w-[380px]">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 max-md:min-h-[80px]">
-        <div className="flex min-w-0 flex-wrap items-start gap-1.5 self-end">
+    <div
+      className={cn(
+        "min-w-[min(100%,350px)] flex-[1.1] rounded-[4px] border px-3 py-1.5 md:flex-none md:w-[380px]",
+        status.disconnected
+          ? "border-[#aa4646] bg-[#281d1e] shadow-[inset_6px_0_0_#ff504c]"
+          : "border-border bg-panel-strong/80",
+      )}
+    >
+      <div
+        className={cn(
+          "grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 max-md:min-h-[80px]",
+          status.disconnected && "h-full",
+        )}
+      >
+        <div
+          className={cn(
+            "flex min-w-0 flex-wrap items-start gap-1.5",
+            status.disconnected ? "row-span-2 self-center pl-[5px]" : "self-end",
+          )}
+        >
           <div className="min-w-0" role="status">
             <p
               className={cn(
-                "flex items-center font-semibold",
-                hasLiveScale
-                  ? "gap-1 font-mono text-[0.74rem] uppercase tracking-[0.08em] text-muted-foreground"
-                  : "gap-2 text-base leading-tight text-status-warning-foreground",
+                "flex items-center",
+                hasLiveScale &&
+                  "gap-1 font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em] text-muted-foreground",
+                status.disconnected &&
+                  "gap-[11px] text-base font-bold leading-tight tracking-[-0.45px] text-[#fffaf6] md:text-[20px]",
+                !hasLiveScale &&
+                  !status.disconnected &&
+                  "gap-2 text-base font-semibold leading-tight text-status-warning-foreground",
               )}
             >
-              <Scale
-                aria-hidden
-                className={hasLiveScale ? "size-3 text-status-info-foreground" : "size-5 shrink-0"}
-              />
+              {status.disconnected ? (
+                <TriangleAlert
+                  aria-hidden
+                  className="size-[25px] shrink-0 text-[#ff6961]"
+                  strokeWidth={2.7}
+                />
+              ) : (
+                <Scale
+                  aria-hidden
+                  className={
+                    hasLiveScale ? "size-3 text-status-info-foreground" : "size-5 shrink-0"
+                  }
+                />
+              )}
               {status.label}
             </p>
             {status.detail && (
@@ -246,7 +277,7 @@ export function ScaleStatusCard() {
                 {status.detail}
               </p>
             )}
-            {!hasLiveScale && scanningDevices && <span className="sr-only">Scanning…</span>}
+            {!hasLiveScale && scanningDevices && <span className="sr-only"> Scanning…</span>}
           </div>
           {batteryLevel != null ? (
             <p className="shrink-0 font-mono text-[0.72rem] tabular-nums uppercase tracking-[0.06em] text-muted-foreground/90">
@@ -255,29 +286,38 @@ export function ScaleStatusCard() {
           ) : null}
         </div>
 
-        <p
-          className={cn(
-            "col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums md:text-[1.05rem] md:max-xl:text-[1.2rem]",
-            hasLiveScale ? "text-foreground" : "pl-7 text-muted-foreground",
-          )}
-        >
-          {formatScaleWeight(weight)}
-        </p>
+        {!status.disconnected && (
+          <p
+            className={cn(
+              "col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums md:text-[1.05rem] md:max-xl:text-[1.2rem]",
+              hasLiveScale ? "text-foreground" : "pl-7 text-muted-foreground",
+            )}
+          >
+            {formatScaleWeight(weight)}
+          </p>
+        )}
 
         {!hasLiveScale ? (
           <Button
             className={cn(
               "col-start-2 row-span-2 row-start-1 h-full min-h-[80px] min-w-28 rounded-[4px] px-2",
               scanningDevices
-                ? "border-transparent bg-transparent text-muted-foreground disabled:opacity-100"
+                ? "border-transparent bg-transparent text-muted-foreground hover:bg-transparent disabled:opacity-100"
                 : "bg-panel-subtle hover:bg-panel",
+              status.disconnected &&
+                "focus-visible:ring-[#f3a31f] focus-visible:ring-offset-[#281d1e]",
+              scanningDevices &&
+                status.disconnected &&
+                "min-w-[118px] text-[14px] tracking-[0.12em] text-[#b4bac3]",
             )}
-            disabled={devicesConnection !== "live" || scanningDevices}
-            onClick={handleRefreshScale}
+            aria-disabled={scanningDevices || undefined}
+            aria-label="Refresh"
+            disabled={devicesConnection !== "live"}
+            onClick={scanningDevices ? undefined : handleRefreshScale}
             size="sm"
             variant="outline"
           >
-            {scanningDevices ? "Scanning…" : "Refresh"}
+            {scanningDevices ? <span aria-hidden>Scanning…</span> : "Refresh"}
           </Button>
         ) : (
           <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-stretch gap-1 self-stretch justify-self-end">
@@ -425,7 +465,7 @@ function getScaleStatus({
     return { label: "No scale paired", detail: "Pair in setup" };
   }
 
-  return { label: "Scale disconnected" };
+  return { label: "Scale disconnected", disconnected: true };
 }
 
 function getMachineConnectionLabel(liveConnection: LiveConnectionState, hasQueryError: boolean) {

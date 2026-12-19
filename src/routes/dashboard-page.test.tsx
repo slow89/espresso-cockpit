@@ -363,14 +363,21 @@ describe("DashboardPage", () => {
     expect(status).toHaveTextContent(/^Scale disconnected$/);
     expect(screen.queryByText("Scale off")).not.toBeInTheDocument();
     expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
-    expect(screen.getByText("--.- g")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(screen.queryByText("--.- g")).not.toBeInTheDocument();
+    expect(screen.queryByText("Scanning…")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tare" })).not.toBeInTheDocument();
-
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    expect(refresh).toBeEnabled();
+    refresh.focus();
+    const reconnect = useDevicesStore.getState().requestScaleReconnect;
     act(() => useDevicesStore.setState({ scanning: true }));
-    expect(status).toHaveTextContent(/scanning/i);
-    expect(screen.getByRole("button", { name: "Scanning…" })).toBeDisabled();
-    expect(screen.getByText("Scale disconnected")).toBeInTheDocument();
+    expect(status).toHaveTextContent(/^Scale disconnected Scanning…$/);
+    expect(refresh).toHaveTextContent("Scanning…");
+    expect(refresh).toHaveAccessibleName("Refresh");
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(reconnect).not.toHaveBeenCalled();
 
     act(() =>
       useDevicesStore.setState({
@@ -380,7 +387,9 @@ describe("DashboardPage", () => {
     );
     expect(status).toHaveTextContent(/^Connecting scale$/);
     expect(screen.queryByText("Scanning…")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
   it("does not show a stale connected scale row as paired without scale stream proof", () => {

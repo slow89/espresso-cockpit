@@ -698,70 +698,48 @@ function buildShotDetail(
   timestamp: string,
   workflow = buildWorkflow(),
 ): ShotDetailRecord {
+  // Elapsed seconds, pressure (bar), flow (ml/s), yield (g).
+  const trace = [
+    [0, 0, 0, 0],
+    [1, 0.4, 4.6, 0],
+    [2, 1.5, 5.1, 0],
+    [3, 2.4, 3.7, 0],
+    [4, 2.6, 2.1, 0],
+    [5, 2.6, 1.4, 0],
+    [6, 2.8, 1.2, 0],
+    [7, 4.2, 2.1, 0.3],
+    [8, 6.9, 3.2, 0.9],
+    [9, 8.6, 3.1, 1.9],
+    [10, 9.1, 2.4, 3.2],
+    [12, 8.8, 2.0, 6.3],
+    [14, 8.6, 1.8, 9.4],
+    [16, 8.5, 1.9, 12.7],
+    [18, 8.0, 2.3, 16.2],
+    [20, 7.4, 2.8, 20.4],
+    [22, 7.2, 2.7, 24.5],
+    [24, 7.1, 2.6, 28.6],
+    [26, 6.7, 2.3, 32.1],
+    [28, 6.2, 1.9, 35],
+    [29, 5.7, 1.6, 36],
+    [30, 0, 0, 36.4],
+  ] as const;
   return shotDetailSchema.parse({
     id,
-    measurements: [
-      {
+    measurements: trace.map(([seconds, pressure, flow, weight]) => {
+      const at = new Date(Date.parse(timestamp) + seconds * 1000).toISOString();
+      const substate =
+        seconds < 6 ? "preinfusion" : seconds < 10 ? "ramp" : seconds < 24 ? "pouring" : "taper";
+      return {
         machine: buildMachineSnapshot({
-          flow: 0,
-          pressure: 0,
-          profileFrame: 0,
-          state: {
-            state: "espresso",
-            substate: "preinfusion",
-          },
-          timestamp,
+          flow,
+          pressure,
+          timestamp: at,
+          state: { state: "espresso", substate },
         }),
-        scale: buildScaleSnapshot({
-          batteryLevel: 81,
-          timerValue: 2,
-          timestamp,
-          weight: 1.2,
-          weightFlow: 0.4,
-        }),
-        volume: 1,
-      },
-      {
-        machine: buildMachineSnapshot({
-          flow: 2.5,
-          pressure: 8.8,
-          profileFrame: 2,
-          state: {
-            state: "espresso",
-            substate: "pouring",
-          },
-          timestamp: "2026-03-28T19:58:12.000Z",
-        }),
-        scale: buildScaleSnapshot({
-          batteryLevel: 81,
-          timerValue: 12,
-          timestamp: "2026-03-28T19:58:12.000Z",
-          weight: 18.8,
-          weightFlow: 1.2,
-        }),
-        volume: 24,
-      },
-      {
-        machine: buildMachineSnapshot({
-          flow: 1.1,
-          pressure: 5.2,
-          profileFrame: 3,
-          state: {
-            state: "idle",
-            substate: "ready",
-          },
-          timestamp: "2026-03-28T19:58:26.000Z",
-        }),
-        scale: buildScaleSnapshot({
-          batteryLevel: 80,
-          timerValue: 26,
-          timestamp: "2026-03-28T19:58:26.000Z",
-          weight: 36.4,
-          weightFlow: 0,
-        }),
-        volume: 38,
-      },
-    ],
+        scale: buildScaleSnapshot({ timestamp: at, timerValue: seconds * 1000, weight }),
+        volume: null,
+      };
+    }),
     timestamp,
     workflow,
   });

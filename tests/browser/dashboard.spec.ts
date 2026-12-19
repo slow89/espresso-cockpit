@@ -134,6 +134,20 @@ test.describe("dashboard", () => {
     scale!.send(JSON.stringify({ timestamp: stamp(14), weight: 36.05 }));
     await expect(cup).toContainText("36.0 g of 36 g");
     await expect(cup).toContainText("0.0 g left");
+    machine!.send(
+      JSON.stringify({
+        ...snapshot!,
+        timestamp: stamp(15),
+        state: { state: "idle", substate: "ready" },
+      }),
+    );
+    const recap = page.getByTestId("dashboard-tablet-post-shot-summary");
+    await expect(recap.getByRole("slider", { name: "Shot time" })).toHaveAttribute(
+      "aria-valuetext",
+      /Yield unavailable/,
+    );
+    await expect(recap).toContainText("--.- g");
+    await expect(recap).not.toContainText("39.2");
     assertNoAppErrors(browserSignals);
   });
 

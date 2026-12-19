@@ -163,7 +163,7 @@ describe("HistoryPage", () => {
     expect(screen.getAllByText("Adaptive v2").length).toBeGreaterThan(0);
     expect(screen.getByTestId("telemetry-chart")).toHaveTextContent("samples:2");
     expect(screen.getByText("Time")).toBeInTheDocument();
-    expect(screen.getByText("1.2s")).toBeInTheDocument();
+    expect(screen.getByText("1.0s")).toBeInTheDocument();
     expect(screen.getByText("Yield")).toBeInTheDocument();
     expect(screen.getByText("2.0 g")).toBeInTheDocument();
     expect(screen.queryByText(/^\d+\s+samples$/i)).not.toBeInTheDocument();

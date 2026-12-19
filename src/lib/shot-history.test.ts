@@ -106,7 +106,7 @@ describe("shot history telemetry adapter", () => {
       substate: "pouring",
       pressure: 8.4,
       flow: 2.7,
-      shotElapsedSeconds: 1.1,
+      shotElapsedSeconds: 1,
     });
     expect(telemetry[1]?.elapsedSeconds).toBe(1);
   });
@@ -133,8 +133,39 @@ describe("shot history telemetry adapter", () => {
     expect(telemetry[1]?.shotElapsedSeconds).toBe(1);
   });
 
-  it("derives duration and final beverage weight from scale history", () => {
-    expect(getShotDurationSeconds(measurements)).toBe(1.8);
+  it("ignores a scale reading and timer left over from the preceding shot", () => {
+    const stale = measurements.map((measurement) => ({
+      ...measurement,
+      scale: { timestamp: "2026-03-21T11:59:57.000Z", weight: 42, timerValue: 30000 },
+    }));
+    expect(adaptShotMeasurementsToTelemetry(stale).at(-1)).toMatchObject({
+      weight: null,
+      shotElapsedSeconds: 1,
+    });
+    expect(getShotFinalWeight(stale)).toBeNull();
+    expect(getShotDurationSeconds(stale)).toBe(1);
+  });
+
+  it("keeps a later final yield without extending the espresso interval", () => {
+    expect(getShotDurationSeconds(measurements)).toBe(1);
     expect(getShotFinalWeight(measurements)).toBe(20.1);
+  });
+
+  it("keeps equal fresh weights and resumes after a missing or repeated scale timestamp", () => {
+    const points = [0, 1, null, 1, 4].map((time, i) => ({
+      ...measurements[1]!,
+      machine: { ...measurements[1]!.machine, timestamp: new Date(i * 1000).toISOString() },
+      scale:
+        time == null
+          ? null
+          : { ...measurements[1]!.scale!, timestamp: new Date(time * 1000).toISOString() },
+    }));
+    const original = structuredClone(points);
+    const telemetry = adaptShotMeasurementsToTelemetry(points);
+    expect(telemetry.map((p) => p.weight)).toEqual([18.4, 18.4, null, null, 18.4]);
+    expect(telemetry.map((p) => p.weightFlow)).toEqual([2.2, 2.2, null, null, 2.2]);
+    expect(getShotFinalWeight(points)).toBe(18.4);
+    expect(getShotFinalWeight(points.slice(0, 4))).toBeNull();
+    expect(points).toEqual(original);
   });
 });

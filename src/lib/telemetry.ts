@@ -30,6 +30,7 @@ export type TelemetrySample = Pick<
   elapsedSeconds: number;
   extractionId?: string;
   shotElapsedSeconds: number | null;
+  scaleTimestamp?: string;
   weight: number | null;
   weightFlow: number | null;
 };
@@ -363,6 +364,7 @@ export function appendTelemetryHistory(
       substate: snapshot.state.substate,
       elapsedSeconds,
       shotElapsedSeconds,
+      scaleTimestamp: scaleSnapshot?.timestamp,
       weight: scaleSnapshot?.weight ?? null,
       weightFlow: scaleSnapshot?.weightFlow ?? null,
     },
@@ -407,6 +409,7 @@ export function mergeScaleSnapshotIntoTelemetry(
     ...telemetry.slice(0, -1),
     {
       ...latestSample,
+      scaleTimestamp: scaleSnapshot.timestamp,
       weight: scaleSnapshot.weight ?? null,
       weightFlow: scaleSnapshot.weightFlow ?? null,
     },

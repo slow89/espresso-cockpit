@@ -1,9 +1,11 @@
 @media (min-width: 768px) and (orientation: landscape) and (pointer: coarse) {
+  [data-brew-mode="post-shot"] .brew-desktop,
   [data-brew-mode="controls"] .brew-desktop,
   .brew-controls .brew-recipe-heading {
     display: none;
   }
 
+  [data-brew-mode="post-shot"] .brew-tablet,
   [data-brew-mode="controls"] .brew-tablet,
   .brew-board {
     display: flex;
@@ -122,5 +124,28 @@
 
   .brew-status [data-reading="Water"] {
     order: 1;
+  }
+}
+
+@media (orientation: landscape) and (min-width: 760px) and (max-width: 1023px) {
+  .brew-tablet .brew-review {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .brew-review > div {
+    min-height: 0;
+  }
+
+  .brew-review .brew-review-analysis {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+
+  .brew-review > aside {
+    max-height: none;
+    border-top: none;
+    border-left: 1px solid var(--border);
   }
 }

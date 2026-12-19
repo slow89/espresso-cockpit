@@ -180,24 +180,22 @@ export function ScaleStatusCard() {
   const scaleMessage = useScaleStore((state) => state.scaleMessage);
   const requestScaleReconnect = useDevicesStore((state) => state.requestScaleReconnect);
   const scanningDevices = useDevicesStore((state) => state.scanning);
+  const isConnectingScale = useDevicesStore(
+    (state) => state.connectionStatus?.phase === "connectingScale",
+  );
   const tareScaleMutation = useTareScaleMutation();
   const updateWorkflowMutation = useUpdateWorkflowMutation();
   const scaleDeviceStatus = getScaleDeviceStatus(scaleMessage);
   const scaleSnapshot = getScaleSnapshot(scaleMessage);
   const hasLiveScale = scaleConnection === "live" && scaleDeviceStatus === "connected";
-  const isScaleDisconnected = !hasLiveScale;
   const weight = hasLiveScale ? (scaleSnapshot?.weight ?? null) : null;
   const batteryLevel = hasLiveScale ? (scaleSnapshot?.batteryLevel ?? null) : null;
   const hasKnownScaleDevice = devices.some((device) => device.type === "scale");
-  const statusLabel = getScaleStatusLabel({
+  const status = getScaleStatus({
     devicesConnection,
     hasKnownScaleDevice,
+    isConnectingScale,
     scaleConnection,
-    scaleDeviceStatus,
-  });
-  const disconnectedDetail = getScaleDisconnectedDetail({
-    devicesConnection,
-    hasKnownScaleDevice,
     scaleDeviceStatus,
   });
   const canUseScaleWeightForDose =
@@ -220,72 +218,72 @@ export function ScaleStatusCard() {
   }
 
   return (
-    <div
-      className={cn(
-        "min-w-[200px] flex-[1.1] rounded-[4px] border px-3 py-1.5 md:flex-none md:w-[380px]",
-        isScaleDisconnected
-          ? "border-2 border-destructive/60 bg-destructive/10"
-          : "border-border bg-panel-strong/80",
-      )}
-    >
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1">
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5">
+    <div className="min-w-[min(100%,350px)] flex-[1.1] rounded-[4px] border border-border bg-panel-strong/80 px-3 py-1.5 md:flex-none md:w-[380px]">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 gap-y-1 max-md:min-h-[80px]">
+        <div className="flex min-w-0 flex-wrap items-start gap-1.5 self-end">
+          <div className="min-w-0" role="status">
             <p
               className={cn(
-                "flex items-center gap-1 font-mono text-[0.74rem] font-semibold uppercase tracking-[0.08em]",
-                isScaleDisconnected ? "text-destructive" : "text-muted-foreground",
+                "flex items-center font-semibold",
+                hasLiveScale
+                  ? "gap-1 font-mono text-[0.74rem] uppercase tracking-[0.08em] text-muted-foreground"
+                  : "gap-2 text-base leading-tight text-status-warning-foreground",
               )}
             >
               <Scale
-                className={cn(
-                  "size-3",
-                  isScaleDisconnected ? "text-destructive" : "text-status-info-foreground",
-                )}
+                aria-hidden
+                className={hasLiveScale ? "size-3 text-status-info-foreground" : "size-5 shrink-0"}
               />
-              Scale
+              {status.label}
             </p>
-            {batteryLevel != null && !isScaleDisconnected ? (
-              <p className="shrink-0 font-mono text-[0.72rem] tabular-nums uppercase tracking-[0.06em] text-muted-foreground/90">
-                {batteryLevel.toFixed(0)}%
+            {status.detail && (
+              <p
+                className={cn(
+                  "mt-0.5 truncate font-mono text-[0.74rem] uppercase tracking-[0.06em]",
+                  hasLiveScale ? "text-status-info-foreground" : "text-muted-foreground",
+                )}
+              >
+                {status.detail}
               </p>
-            ) : null}
-            {isScaleDisconnected ? (
-              <span className="rounded-sm bg-destructive/20 px-1.5 py-0.5 font-mono text-[0.72rem] font-bold uppercase tracking-[0.06em] text-destructive">
-                {statusLabel}
-              </span>
-            ) : null}
+            )}
+            {!hasLiveScale && scanningDevices && <span className="sr-only">Scanning…</span>}
           </div>
-          {!isScaleDisconnected ? (
-            <p className="mt-0.5 truncate font-mono text-[0.74rem] uppercase tracking-[0.06em] text-status-info-foreground">
-              {statusLabel}
+          {batteryLevel != null ? (
+            <p className="shrink-0 font-mono text-[0.72rem] tabular-nums uppercase tracking-[0.06em] text-muted-foreground/90">
+              {batteryLevel.toFixed(0)}%
             </p>
-          ) : (
-            <p className="mt-0.5 truncate font-mono text-[0.74rem] font-medium uppercase tracking-[0.06em] text-destructive/80">
-              {disconnectedDetail}
-            </p>
-          )}
+          ) : null}
         </div>
 
-        <p className="col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums text-foreground md:text-[1.05rem] md:max-xl:text-[1.2rem]">
+        <p
+          className={cn(
+            "col-start-1 row-start-2 whitespace-nowrap font-mono text-[1rem] font-semibold tabular-nums md:text-[1.05rem] md:max-xl:text-[1.2rem]",
+            hasLiveScale ? "text-foreground" : "pl-7 text-muted-foreground",
+          )}
+        >
           {formatScaleWeight(weight)}
         </p>
 
-        {isScaleDisconnected ? (
+        {!hasLiveScale ? (
           <Button
-            className="col-start-2 row-span-2 row-start-1 h-full min-h-0 rounded-[4px] border-destructive/40 bg-destructive/10 px-4 font-mono text-[0.81rem] font-semibold text-destructive hover:bg-destructive/15"
+            className={cn(
+              "col-start-2 row-span-2 row-start-1 h-full min-h-[80px] min-w-28 rounded-[4px] px-2",
+              scanningDevices
+                ? "border-transparent bg-transparent text-muted-foreground disabled:opacity-100"
+                : "bg-panel-subtle hover:bg-panel",
+            )}
             disabled={devicesConnection !== "live" || scanningDevices}
             onClick={handleRefreshScale}
             size="sm"
             variant="outline"
           >
-            {scanningDevices ? "Scanning" : "Refresh"}
+            {scanningDevices ? "Scanning…" : "Refresh"}
           </Button>
         ) : (
           <div className="col-start-2 row-span-2 row-start-1 flex shrink-0 items-stretch gap-1 self-stretch justify-self-end">
             <Button
               className="h-full min-h-0 min-w-[70px] rounded-[4px] border-status-info-border bg-status-info-surface px-4 font-mono text-[0.81rem] font-semibold text-status-info-foreground hover:brightness-110"
-              disabled={!hasLiveScale || tareScaleMutation.isPending}
+              disabled={tareScaleMutation.isPending}
               onClick={() => tareScaleMutation.mutate()}
               size="sm"
               variant="outline"
@@ -351,7 +349,7 @@ export function MachineStatusCard() {
                 : "Wake machine"
           }
           className={cn(
-            "flex h-full min-h-0 min-w-[52px] items-center justify-center gap-1 rounded-[4px] border px-2 transition disabled:cursor-not-allowed disabled:opacity-50",
+            "flex h-full min-h-[44px] min-w-[52px] items-center justify-center gap-1 rounded-[4px] border px-2 transition disabled:cursor-not-allowed disabled:opacity-50",
             isMachinePoweredOn
               ? "border-status-success-border bg-status-success-surface text-status-success-foreground hover:brightness-110"
               : "border-border bg-panel-strong text-muted-foreground hover:bg-panel",
@@ -386,62 +384,48 @@ function formatScaleWeight(weight: number | null) {
   return `${weight.toFixed(1)} g`;
 }
 
-function getScaleStatusLabel({
+function getScaleStatus({
   devicesConnection,
   hasKnownScaleDevice,
+  isConnectingScale,
   scaleConnection,
   scaleDeviceStatus,
 }: {
   devicesConnection: LiveConnectionState;
   hasKnownScaleDevice: boolean;
+  isConnectingScale: boolean;
   scaleConnection: LiveConnectionState;
   scaleDeviceStatus: "connected" | "disconnected" | null;
 }) {
   if (scaleConnection === "connecting") {
-    return "Looking";
+    return { label: "Waiting for scale" };
   }
 
   if (scaleConnection === "error") {
-    return "Stream lost";
+    return { label: "Scale stream lost" };
   }
 
   if (scaleConnection === "idle") {
-    return "Offline";
+    return { label: "Scale offline" };
   }
 
-  if (scaleDeviceStatus === "disconnected") {
-    if (devicesConnection === "live" && !hasKnownScaleDevice) {
-      return "No scale paired";
-    }
+  if (scaleDeviceStatus === "connected") {
+    return { label: "Scale", detail: "Paired" };
+  }
 
-    return "Scale off";
+  if (devicesConnection === "live" && isConnectingScale) {
+    return { label: "Connecting scale" };
   }
 
   if (scaleDeviceStatus == null) {
-    return "No signal";
+    return { label: "No scale signal" };
   }
 
-  return "Paired";
-}
-
-function getScaleDisconnectedDetail({
-  devicesConnection,
-  hasKnownScaleDevice,
-  scaleDeviceStatus,
-}: {
-  devicesConnection: LiveConnectionState;
-  hasKnownScaleDevice: boolean;
-  scaleDeviceStatus: "connected" | "disconnected" | null;
-}) {
-  if (
-    scaleDeviceStatus === "disconnected" &&
-    devicesConnection === "live" &&
-    !hasKnownScaleDevice
-  ) {
-    return "Pair in setup";
+  if (devicesConnection === "live" && !hasKnownScaleDevice) {
+    return { label: "No scale paired", detail: "Pair in setup" };
   }
 
-  return "Connection lost";
+  return { label: "Scale disconnected" };
 }
 
 function getMachineConnectionLabel(liveConnection: LiveConnectionState, hasQueryError: boolean) {

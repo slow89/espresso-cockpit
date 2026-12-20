@@ -1,7 +1,9 @@
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
+import { brew } from "./brew-simulator";
 import { assertNoAppErrors, assertNoCriticalOverflow, expect, test } from "./fixtures";
 
-const bridge = "http://127.0.0.1:18080/__control";
+const origin = "http://127.0.0.1:18080";
+const bridge = origin + "/__control";
 const records = async (request: APIRequestContext) =>
   (await request.get(bridge + "/bag-records")).json();
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
@@ -231,6 +233,95 @@ test.describe("phone label photos", () => {
     ).not.toContain("data:image");
     expect(errors).toEqual([]);
     await phone.close();
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("links a partial front label only to its completed shot after a switch and retry", async ({
+    app,
+    page,
+    browser,
+    request,
+    browserSignals,
+  }, info) => {
+    await app.gotoScenario({ route: "/?dev=true" });
+    const control = bridge + "/shot-matches";
+    const matches = async (data?: object) => {
+      const response = data ? await request.post(control, { data }) : await request.get(control);
+      expect(response.ok()).toBe(true);
+      return response.json();
+    };
+    const history = async () => (await (await request.get(origin + "/api/v1/shots")).json()).items;
+    await brew(page, request);
+    const previous = await history();
+    const before = await matches();
+    const [older] = before.events;
+    const [original] = before.remote;
+    expect(older.shotId).toBe(previous[0].id);
+    expect(original).not.toHaveProperty("coffee_bag_id");
+
+    const { phone, errors, scans } = await start(browser, page);
+    await phone.getByLabel("Choose photo").setInputFiles(await label(phone));
+    await phone.getByRole("checkbox", { name: /Demo Vision/ }).check();
+    await button(phone, "Scan photo 1").click();
+    await expect(phone.getByLabel("Coffee name")).toHaveValue("Mistral");
+    await phone.screenshot({ path: info.outputPath("front.png") });
+    await button(phone, "Save & activate").click();
+    await expect(phone.getByText("Mistral is active")).toBeVisible();
+    const saved = await records(request);
+    const bag = saved.visualizer.at(-1);
+    expect(bag).toEqual({
+      id: saved.selection.activeId,
+      roaster_id: expect.any(String),
+      roaster: "Cedar Hill",
+      name: "Mistral",
+      variety: "Bourbon",
+      country: "Colombia",
+      image: scans[0].image,
+      roast_date: null,
+      metadata: null,
+    });
+    expect(errors).toEqual([]);
+    await phone.close();
+
+    await matches({ event: older });
+    await brew(page, request);
+    const { events, requests } = await matches();
+    expect(requests).toEqual([]);
+    const event = events[1];
+    expect(event.shotId).toBe((await history())[0].id);
+    const next = saved.visualizer[0].id;
+    expect(next).not.toBe(bag.id);
+    await request.post(bridge + "/bag-records", { data: { recentIds: [next] } });
+    expect((await records(request)).selection.activeId).toBe(next);
+    for (const state of ["espresso", "idle"]) {
+      const response = await request.put(origin + "/api/v1/machine/state/" + state);
+      expect((await response.json()).state.state).toBe(state);
+    }
+
+    const lost = await matches({ event, mode: "loseResponse" });
+    expect(lost.remote[1].coffee_bag_id).toBe(bag.id);
+    const result = await matches({ replayResponse: true, event });
+    expect(result.events).toEqual([older, event]);
+    const writes = result.requests.filter((r: { method: string }) => r.method === "PATCH");
+    expect(writes).toHaveLength(1);
+    expect(writes[0].path).toBe("/shots/" + event.visualizerId);
+    expect(writes[0].body).toEqual({ shot: { coffee_bag_id: bag.id } });
+    expect(result.remote).toHaveLength(2);
+    expect(result.remote[0]).toEqual(original);
+    expect(result.remote[1]).toMatchObject({
+      id: event.visualizerId,
+      coffee_bag_id: bag.id,
+      bean_brand: "Cedar Hill",
+      bean_type: "Mistral",
+      roast_date: null,
+    });
+    expect(result.remote[1]).not.toHaveProperty("roast_level");
+    const [linked, ...rest] = await history();
+    expect(rest).toEqual(previous);
+    expect(linked.id).toBe(event.shotId);
+    expect(linked.bagMatch).toEqual({ name: "Mistral", roastDate: null, status: "linked" });
+    await page.getByRole("navigation").getByRole("link", { name: "Shots" }).click();
+    await expect(page.getByRole("button", { name: /Mistral.*Linked in Visualizer/ })).toBeVisible();
     assertNoAppErrors(browserSignals);
   });
 

@@ -1064,7 +1064,10 @@ export const gatewayScenarios = {
         },
       }),
     }),
-    steps: [],
+    steps: (["preheating", "heating", "idle"] as const).map((state) => ({
+      label: state,
+      state: { machineSnapshot: buildMachineSnapshot({ state: { state, substate: "idle" } }) },
+    })),
   }),
   "history-default": buildScenario({
     defaultRoute: "/history",

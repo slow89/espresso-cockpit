@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 interface DashboardStartupProps {
   onDone: () => void;
+  onPlaying: () => void;
+  playing: boolean;
 }
 
-export function DashboardStartup({ onDone }: DashboardStartupProps) {
+function focusSkip(button: HTMLButtonElement | null) {
+  button?.focus({ preventScroll: true });
+}
+
+export function DashboardStartup({ onDone, onPlaying, playing }: DashboardStartupProps) {
   const video = useRef<HTMLVideoElement>(null);
-  const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
     const player = video.current;
@@ -43,22 +48,23 @@ export function DashboardStartup({ onDone }: DashboardStartupProps) {
   return (
     <button
       aria-label="Skip startup video"
-      className="relative w-full shrink-0 overflow-hidden bg-black"
+      className="app-shell fixed inset-x-0 top-0 z-20 w-full overflow-hidden bg-black focus-visible:outline-offset-[-4px]"
       hidden={!playing}
       onClick={onDone}
+      ref={playing ? focusSkip : null}
       type="button"
     >
       <video
         aria-hidden="true"
-        className="block h-[30vh] max-h-[320px] w-full object-contain"
+        className="block size-full object-contain"
         muted
         onEnded={onDone}
         onError={onDone}
-        onPlaying={() => setPlaying(true)}
+        onPlaying={onPlaying}
         playsInline
         ref={video}
       />
-      <span className="absolute right-3 top-3 rounded-full border border-white/30 bg-black/75 px-4 py-2 font-mono text-sm text-white">
+      <span className="absolute right-3 top-3 rounded-full border border-white/30 bg-black/75 px-5 py-3 font-mono text-base font-semibold text-white">
         Skip
       </span>
     </button>

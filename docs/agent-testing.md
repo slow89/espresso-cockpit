@@ -14,6 +14,12 @@ pnpm test:agent
 
 That writes a machine-readable summary to `output/testing/latest.json` and stores Playwright artifacts under `output/playwright/`.
 
+## Landscape Brew rows
+
+Run `pnpm check` before opening a PR. After the build, `node scripts/check-brew-css.mjs` checks the shipped Brew styles for layout features newer than Android WebView 91. Keep a base `.brew-row` rule outside `@supports`. The checker rejects unsupported selectors and sizing features even inside feature queries. One unsupported selector such as `:has()` invalidates a whole comma-separated rule.
+
+The smoke test uses Chromium with a coarse pointer and simulates rejection of `:has()`. It checks six full-width rows, separate text and tap targets, and a 48×48 CSS pixel minimum across 768–1280 px viewports, 460–540 px constrained panels and 100–200% text. To repeat just the layout check, run `pnpm exec playwright test tests/browser/brew-rows.spec.ts --project=tablet-7-landscape --retries=0`. Device verification is separate.
+
 ## Agent workflow
 
 1. Start with `pnpm test:agent`.

@@ -54,48 +54,56 @@ export function BrewGrind({ disabled }: BrewGrindProps) {
   }
 
   return (
-    <div className="ml-auto flex flex-wrap items-center justify-end gap-1 font-mono md:-my-2.5">
-      <span className="mr-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        Grind
-      </span>
-      <RecipeControlButton
-        ariaLabel="Decrease grind"
-        className="size-10"
-        disabled={locked || !setting || Number(setting) === 0}
-        onClick={() => step(-1)}
-      >
-        <Minus className="size-4" />
-      </RecipeControlButton>
-      <input
-        aria-label="Grind setting"
-        inputMode="decimal"
-        placeholder="—"
-        className="h-10 w-16 rounded border border-border bg-panel-strong text-center text-lg font-semibold tabular-nums focus:border-highlight"
-        value={value}
-        disabled={locked}
-        aria-invalid={setting === undefined}
-        onChange={(event) => setDraft(event.target.value)}
-        onFocus={(event) => event.target.select()}
-        onBlur={(event) => {
-          if (
-            draft !== undefined &&
-            !event.currentTarget.parentElement?.contains(event.relatedTarget)
-          )
-            save(setting);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-          if (event.key === "Escape") setDraft(undefined);
-        }}
-      />
-      <RecipeControlButton
-        ariaLabel="Increase grind"
-        className="size-10"
-        disabled={locked || !setting}
-        onClick={() => step(1)}
-      >
-        <Plus className="size-4" />
-      </RecipeControlButton>
+    <div
+      className="brew-row col-span-full flex flex-wrap items-center gap-2"
+      role="group"
+      aria-label="Grind"
+    >
+      <div className="brew-label">
+        <p className="font-mono text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Grind
+        </p>
+      </div>
+      <div className="brew-step brew-grind-step grid grid-cols-[48px_5rem_48px] items-center gap-2">
+        <RecipeControlButton
+          ariaLabel="Decrease grind"
+          className="size-12"
+          disabled={locked || !setting || Number(setting) === 0}
+          onClick={() => step(-1)}
+        >
+          <Minus className="size-4" />
+        </RecipeControlButton>
+        <input
+          aria-label="Grind setting"
+          inputMode="decimal"
+          placeholder="—"
+          className="h-12 w-full min-w-0 rounded font-mono border border-border bg-panel-strong text-center text-lg font-semibold tabular-nums focus:border-highlight"
+          value={value}
+          disabled={locked}
+          aria-invalid={setting === undefined}
+          onChange={(event) => setDraft(event.target.value)}
+          onFocus={(event) => event.target.select()}
+          onBlur={(event) => {
+            if (
+              draft !== undefined &&
+              !event.currentTarget.parentElement?.contains(event.relatedTarget)
+            )
+              save(setting);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+            if (event.key === "Escape") setDraft(undefined);
+          }}
+        />
+        <RecipeControlButton
+          ariaLabel="Increase grind"
+          className="size-12"
+          disabled={locked || !setting}
+          onClick={() => step(1)}
+        >
+          <Plus className="size-4" />
+        </RecipeControlButton>
+      </div>
       {setting === undefined || refresh.isError || failed || workflow.isError ? (
         <p role="alert" className="text-xs text-status-warning-foreground">
           {setting === undefined

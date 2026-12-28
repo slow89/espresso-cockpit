@@ -38,7 +38,7 @@ export function DashboardWaterAlertOverlay() {
       {/* Background image — contained so it stays sharp */}
       <div
         className="absolute inset-0 bg-contain bg-center bg-no-repeat"
-        style={{ backgroundImage: "url('/corgi-water-desert.png')" }}
+        style={{ backgroundImage: "url('/gnocchi/The-Last-Drop.png')" }}
       />
 
       {/* Bottom gradient so text is readable */}

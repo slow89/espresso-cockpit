@@ -5,9 +5,8 @@ import { DashboardPostShotAnalysis } from "@/components/dashboard/dashboard-post
 import { ShotBagMatch } from "@/components/shot-bag-match";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { Button } from "@/components/ui/button";
-import { getPostShotHistoryShotId } from "@/lib/dashboard-post-shot-summary";
 import { grindLabel } from "@/lib/grind";
-import { useShotQuery } from "@/rest/queries";
+import { useRecapShotQuery } from "@/rest/queries";
 import { cn } from "@/lib/utils";
 import { useDashboardPostShotSummaryModel } from "./dashboard-view-model";
 
@@ -27,16 +26,11 @@ export function DashboardTabletPostShotSummary() {
 
   return (
     <div
-      className="flex h-full min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]"
+      className="brew-review flex h-full min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)]"
       data-testid="dashboard-tablet-post-shot-summary"
     >
       <div className="min-h-[280px] flex-1 overflow-hidden px-2 py-2 md:px-3 md:py-3 lg:min-h-0">
-        <TelemetryChart
-          className="h-full rounded-[4px] border-0 bg-transparent p-0 shadow-none"
-          data={model.telemetry}
-          frozen
-          layout="tablet"
-        />
+        <TelemetryChart key={model.summary.localId} data={model.telemetry} frozen />
       </div>
 
       <aside className="max-h-[50%] shrink-0 overflow-y-auto border-t border-status-success-border/40 bg-status-success-surface/15 lg:max-h-none lg:border-l lg:border-t-0">
@@ -55,16 +49,16 @@ interface PostShotFactsProps {
 }
 
 function PostShotFacts({ model }: PostShotFactsProps) {
-  const { data, isError } = useShotQuery(model.historyShotId);
+  const { data, isError } = useRecapShotQuery(model.historyShotId, model.summary.localId);
   const extractionId = model.telemetry.at(-1)?.extractionId;
   const matched =
     !isError &&
     data?.id &&
     data.id === model.historyShotId &&
-    (extractionId
-      ? data.extractionId === extractionId
-      : getPostShotHistoryShotId(model.summary, data) === data.id);
-  const saved = matched ? grindLabel(data.workflow?.context?.grinderSetting) : "Unknown";
+    (!extractionId || data.extractionId === extractionId)
+      ? data
+      : null;
+  const saved = matched ? grindLabel(matched.workflow?.context?.grinderSetting) : null;
   return (
     <div className="border-b border-border/60 px-3 py-2.5 md:px-4">
       <p className="sr-only">Shot complete</p>
@@ -76,21 +70,21 @@ function PostShotFacts({ model }: PostShotFactsProps) {
           {!model.shotBag && <p className="truncate text-muted-foreground">{model.subtitle}</p>}
         </div>
 
-        {model.historyShotId ? (
+        {matched?.id ? (
           <Button
             asChild
-            className="h-10 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
+            className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             size="sm"
             variant="secondary"
           >
-            <Link search={{ shotId: model.historyShotId }} to="/history">
+            <Link search={{ shotId: matched.id }} to="/history">
               <TimerReset className="size-3.5" />
               <span>Shots</span>
             </Link>
           </Button>
-        ) : (
+        ) : isError || data ? null : (
           <Button
-            className="h-10 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
+            className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             disabled
             size="sm"
             variant="secondary"
@@ -101,7 +95,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
         )}
 
         <Button
-          className="h-10 rounded-[4px] border-status-success-border bg-status-success-surface px-2.5 font-mono text-[0.74rem] font-semibold text-status-success-foreground hover:brightness-110"
+          className="h-11 rounded-[4px] border-status-success-border bg-status-success-surface px-2.5 font-mono text-[0.74rem] font-semibold text-status-success-foreground hover:brightness-110"
           onClick={model.onDismiss}
           size="sm"
           variant="outline"
@@ -124,7 +118,7 @@ function PostShotFacts({ model }: PostShotFactsProps) {
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-border/60 pt-2 font-mono text-xs tabular-nums">
         <span className="font-semibold uppercase tracking-wider text-muted-foreground">Grind</span>
-        <span>Saved · {saved}</span>
+        <span>{saved ? `Saved · ${saved}` : "Unavailable"}</span>
       </div>
     </div>
   );

@@ -147,7 +147,6 @@ export class ShotMatches {
   save(state: GatewayScenarioState) {
     if (!this.extraction) return;
     const { match, measurements } = this.extraction;
-    const workflow = structuredClone(state.workflow);
     this.extraction = undefined;
     if ((getShotDurationSeconds(measurements) ?? 0) < minimumPostShotSummarySeconds) return;
     const settings = state.visualizerSettings;
@@ -155,6 +154,7 @@ export class ShotMatches {
       ? uploadMeasurements(measurements, settings.LengthThreshold ?? 5)
       : undefined;
     if (frames && match) this.matches.set(match.extractionId, match);
+    const workflow = structuredClone(state.workflow);
     const persist = () => {
       const id = "brew-" + ++this.sequence;
       const summary = {

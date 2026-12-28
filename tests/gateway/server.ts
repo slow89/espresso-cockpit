@@ -40,6 +40,7 @@ const channelClients: Record<GatewayStreamChannel, Set<WebSocket>> = {
   devices: new Set(),
   display: new Set(),
   machine: new Set(),
+  shotState: new Set(),
   scale: new Set(),
   timeToReady: new Set(),
   water: new Set(),
@@ -1113,6 +1114,8 @@ function getChannelPayload(channel: GatewayStreamChannel) {
     return fault.body;
   }
 
+  if (channel === "shotState") return null;
+
   if (channel === "display") {
     return runtime.state.displayState;
   }
@@ -1462,6 +1465,8 @@ function getWebSocketChannel(path: string): GatewayStreamChannel | null {
   if (path === "/ws/v1/display") {
     return "display";
   }
+
+  if (path === "/ws/v1/machine/shotState") return "shotState";
 
   if (path === "/ws/v1/machine/snapshot") {
     return "machine";

@@ -30,11 +30,6 @@ import type { WorkflowRecord } from "@/rest/types";
 import { useDashboardUiStore } from "@/stores/dashboard-ui-store";
 import { useMachineStore } from "@/stores/machine-store";
 
-export type DashboardShotSummaryItem = {
-  label: string;
-  value: string;
-};
-
 export type DashboardPostShotYieldDelta = {
   label: string;
   tone: "on-target" | "over" | "under";
@@ -341,28 +336,6 @@ export function useDashboardControlPanelModel(): {
   };
 }
 
-export function useDashboardShotSummaryItems(): ReadonlyArray<DashboardShotSummaryItem> {
-  const { data: snapshot } = useMachineStateQuery();
-  const { data: workflow } = useWorkflowQuery();
-  const targetDose = workflow?.context?.targetDoseWeight;
-  const targetYield = workflow?.context?.targetYield;
-  const brewTemperature =
-    getWorkflowBrewTemperature(workflow) ??
-    snapshot?.targetMixTemperature ??
-    snapshot?.mixTemperature;
-
-  return [
-    { label: "Recipe", value: getDashboardActiveRecipe(workflow) },
-    { label: "Dose", value: formatPrimaryNumber(targetDose, "g", "18g", 0) },
-    { label: "Yield", value: formatPrimaryNumber(targetYield, "g", "36g", 0) },
-    { label: "Ratio", value: formatBrewRatio(targetDose, targetYield) },
-    {
-      label: "Brew",
-      value: formatPrimaryNumber(brewTemperature, "°C", "87°C", 0),
-    },
-  ] satisfies ReadonlyArray<DashboardShotSummaryItem>;
-}
-
 export function useDashboardPrepStatusModel(): DashboardPrepStatus {
   const liveConnection = useMachineStore((state) => state.liveConnection);
   const machineError = useMachineStore((state) => state.error);
@@ -411,8 +384,10 @@ export function useDashboardPostShotSummaryModel() {
   const summary = useDashboardUiStore((state) => state.postShotSummary);
   const dismissPostShotSummary = useDashboardUiStore((state) => state.dismissPostShotSummary);
   const bags = useShotBags();
+  const shotState = useMachineStore((state) => state.shotState);
+  const extractionId = summary?.telemetry.at(-1)?.extractionId;
   const latestShotQuery = useLatestShotQuery({
-    enabled: summary != null,
+    enabled: Boolean(extractionId),
     refetchInterval: summary == null ? false : 1_000,
   });
 
@@ -425,12 +400,11 @@ export function useDashboardPostShotSummaryModel() {
   const actualRatio = getPostShotActualRatio(summary);
   const targetDose = summary.workflow.targetDoseWeight;
   const targetYield = summary.workflow.targetYield;
-  const extractionId = summary.telemetry.at(-1)?.extractionId;
   const view = extractionId ? bags?.views.get(extractionId) : undefined;
   const historyShotId = extractionId
     ? (view?.shotId ??
       (latestShotQuery.data?.extractionId === extractionId ? latestShotQuery.data.id : null))
-    : getPostShotHistoryShotId(summary, latestShotQuery.data);
+    : getPostShotHistoryShotId(summary, shotState);
   const title = summary.workflow.profileTitle ?? summary.workflow.name ?? "Shot complete";
   const targetRatio =
     targetDose != null && targetYield != null && targetDose > 0 ? targetYield / targetDose : null;

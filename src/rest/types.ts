@@ -47,6 +47,18 @@ export const machineSnapshotSchema = z.looseObject({
   steamTemperature: z.number(),
 });
 
+export const shotStateSchema = z.object({
+  event: z.enum(["state", "decision", "terminal"]),
+  state: z.enum(["preheating", "pouring"]),
+  timestamp: z.string().min(1),
+  shotId: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]+$/)
+    .refine((id) => id !== "latest"),
+});
+
+export type ShotState = z.infer<typeof shotStateSchema>;
+
 export const scaleSnapshotSchema = z.looseObject({
   timestamp: z.string(),
   weight: optionalNumber,

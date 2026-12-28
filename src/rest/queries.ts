@@ -1,8 +1,14 @@
-import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  queryOptions,
+  skipToken,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 
 import { profileEditingBlocker } from "@/lib/profile-editing";
 import type { ProfileLibrary } from "@/lib/profile-library";
-import { createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
+import { BridgeClientError, createBridgeClient, normalizeGatewayUrl } from "@/rest/client";
 import { saveProfile, type WritableSaveDecision } from "@/rest/profile-commands";
 import { importProfile } from "@/rest/profile-transfers";
 import { queryClient } from "@/rest/query-client";
@@ -186,6 +192,22 @@ export function useLatestShotQuery(options?: {
   });
 }
 
+export function useRecapShotQuery(id: string | null | undefined, recapId: string) {
+  const gatewayOrigin = useGatewayOrigin();
+
+  return useQuery({
+    queryKey: [...bridgeQueryKeys.all(gatewayOrigin), "recap", recapId, id],
+    queryFn: id
+      ? ({ signal }) => getClient(gatewayOrigin).getShot(id, { signal, cache: "no-store" })
+      : skipToken,
+    // Bridge allows four seconds for scale settling. Leave one more interval for persistence.
+    retry: (failures, error) =>
+      failures < 5 && error instanceof BridgeClientError && error.status === 404,
+    retryDelay: 1_000,
+    refetchOnReconnect: false,
+  });
+}
+
 export function useShotQuery(id: string | null | undefined) {
   const gatewayOrigin = useGatewayOrigin();
 
@@ -205,11 +227,13 @@ export function useRefreshWorkflowMutation() {
   const origin = useGatewayOrigin();
   return useMutation({
     networkMode: "always",
-    mutationFn: () =>
-      getClient(origin).getWorkflow({
-        cache: "no-store",
-        signal: AbortSignal.timeout(5000),
-      }),
+    mutationFn: () => {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      return getClient(origin)
+        .getWorkflow({ cache: "no-store", signal: controller.signal })
+        .finally(() => clearTimeout(timeout));
+    },
     onSuccess: async (workflow) => {
       const queryKey = bridgeQueryKeys.workflow(origin);
       await client.cancelQueries({ queryKey });

@@ -4,6 +4,7 @@ const appHost = "127.0.0.1";
 const appPort = 4173;
 const fakeGatewayPort = 18080;
 const realGatewayUrl = process.env.PLAYWRIGHT_REAL_GATEWAY_URL?.trim() || null;
+const production = process.env.PLAYWRIGHT_PRODUCTION === "1";
 const isCi = Boolean(process.env.CI);
 
 export default defineConfig({
@@ -51,11 +52,13 @@ export default defineConfig({
           url: `http://${appHost}:${fakeGatewayPort}/__control/state`,
         },
         {
-          command: `VITE_FAKE_BAGS=true VITE_BRIDGE_URL=http://${appHost}:${fakeGatewayPort} pnpm dev --host ${appHost} --port ${appPort}`,
-          reuseExistingServer: !isCi,
+          command: production
+            ? `VITE_BRIDGE_URL=http://${appHost}:${fakeGatewayPort} pnpm exec vite build --outDir output/recap && pnpm preview --outDir output/recap --host ${appHost} --port ${appPort}`
+            : `VITE_FAKE_BAGS=true VITE_BRIDGE_URL=http://${appHost}:${fakeGatewayPort} pnpm dev --host ${appHost} --port ${appPort}`,
+          reuseExistingServer: !production && !isCi,
           stderr: "pipe",
           stdout: "pipe",
-          timeout: 60_000,
+          timeout: production ? 120_000 : 60_000,
           url: `http://${appHost}:${appPort}`,
         },
       ],

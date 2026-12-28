@@ -100,7 +100,7 @@ export function DashboardPostShotAnalysis({ summary }: DashboardPostShotAnalysis
 
   return (
     <div
-      className="grid gap-3 px-3 py-2.5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6 md:px-4 lg:grid-cols-1 lg:gap-3"
+      className="brew-review-analysis grid gap-3 px-3 py-2.5 md:grid-cols-[auto_minmax(0,1fr)] md:gap-6 md:px-4 lg:grid-cols-1 lg:gap-3"
       data-testid="dashboard-post-shot-analysis"
     >
       <div className="space-y-1.5">

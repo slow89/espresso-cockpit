@@ -399,3 +399,57 @@
     backdrop-filter: blur(10px);
   }
 }
+
+@media (min-width: 768px) and (orientation: landscape) and (pointer: coarse) {
+  .app-shell.history-layout {
+    display: grid;
+    grid-template-columns: 280px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .history-layout .history-workspace {
+    display: contents;
+  }
+
+  .history-detail {
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+
+  .history-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .history-summary > :not(.history-metric) {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .history-summary .history-metric {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-inline: 0.4rem;
+  }
+
+  .app-chart-shell {
+    height: calc(100% - 2.5rem);
+  }
+
+  .app-chart-shell .telemetry-plot {
+    display: flex;
+  }
+
+  .app-chart-shell .telemetry-time-caption {
+    transform: translateX(4em);
+  }
+
+  .app-chart-shell aside {
+    overflow-y: auto;
+  }
+
+  .app-chart-shell > .panel {
+    padding: 0;
+  }
+}

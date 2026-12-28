@@ -71,7 +71,7 @@ describe("dashboard post-shot summary", () => {
     ).toBeNull();
   });
 
-  it("matches the summary to the latest persisted bridge shot", () => {
+  it("requires a shotState frame from a snapshot in this shot", () => {
     const summary = buildDashboardPostShotSummary({
       telemetry: [
         buildTelemetrySample("espresso", "preparingForShot", {
@@ -86,23 +86,16 @@ describe("dashboard post-shot summary", () => {
     });
 
     expect(summary).not.toBeNull();
+    const event = {
+      event: "state",
+      state: "pouring",
+      shotId: "shot-1",
+      timestamp: "2026-03-25T10:00:05.000Z",
+    } as const;
+    expect(getPostShotHistoryShotId(summary!, event)).toBe("shot-1");
+    expect(getPostShotHistoryShotId(summary!, null)).toBeNull();
     expect(
-      getPostShotHistoryShotId(summary!, {
-        id: "shot-1",
-        timestamp: "2026-03-25T10:00:01.000Z",
-      }),
-    ).toBe("shot-1");
-    expect(
-      getPostShotHistoryShotId(summary!, {
-        id: "next-shot",
-        timestamp: "2026-03-25T10:00:10.000Z",
-      }),
-    ).toBeNull();
-    expect(
-      getPostShotHistoryShotId(summary!, {
-        id: "shot-0",
-        timestamp: "2026-03-25T09:59:00.000Z",
-      }),
+      getPostShotHistoryShotId(summary!, { ...event, timestamp: "2026-03-25T10:00:01.000Z" }),
     ).toBeNull();
   });
 });

@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DashboardTabletShotSummary } from "@/components/dashboard/dashboard-tablet-shot-summary";
 import { useDashboardControlPanelModel } from "@/components/dashboard/dashboard-view-model";
 import { ShotAnalysisError } from "@/lib/shot-analysis";
 import type { TelemetrySample } from "@/lib/telemetry";
@@ -36,7 +37,7 @@ vi.mock("@/lib/shot-analysis", async () => {
 const queryMocks = vi.hoisted(() => ({
   useBridgeSettingsQuery: vi.fn(),
   useLatestShotQuery: vi.fn(),
-  useShotQuery: vi.fn(),
+  useRecapShotQuery: vi.fn(),
   useMachineStateQuery: vi.fn(),
   useRequestMachineStateMutation: vi.fn(),
   useTareScaleMutation: vi.fn(),
@@ -65,7 +66,7 @@ vi.mock("@/rest/queries", async () => {
     ...actual,
     useBridgeSettingsQuery: queryMocks.useBridgeSettingsQuery,
     useLatestShotQuery: queryMocks.useLatestShotQuery,
-    useShotQuery: queryMocks.useShotQuery,
+    useRecapShotQuery: queryMocks.useRecapShotQuery,
     useMachineStateQuery: queryMocks.useMachineStateQuery,
     useRequestMachineStateMutation: queryMocks.useRequestMachineStateMutation,
     useTareScaleMutation: queryMocks.useTareScaleMutation,
@@ -100,6 +101,7 @@ describe("DashboardPage", () => {
     useMachineStore.setState({
       error: null,
       liveConnection: "live",
+      shotState: null,
       telemetry: [],
       timeToReady: null,
       waterLevels: null,
@@ -145,7 +147,7 @@ describe("DashboardPage", () => {
       },
       error: null,
     });
-    queryMocks.useShotQuery.mockReturnValue({ data: null });
+    queryMocks.useRecapShotQuery.mockReturnValue({ data: null });
     queryMocks.useLatestShotQuery.mockReturnValue({
       data: null,
       error: null,
@@ -296,6 +298,11 @@ describe("DashboardPage", () => {
     render(<DashboardPage />);
 
     expect(screen.getByText("Paired")).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Scale\s*Paired$/);
+    expect(screen.getByText("82%")).toBeInTheDocument();
+    act(() => useDevicesStore.setState({ scanning: true }));
+    expect(status).toHaveTextContent(/^Scale\s*Paired$/);
     expect(screen.getByText("18.2 g")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tare" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
@@ -332,7 +339,7 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("button", { name: "Tare" })).not.toBeInTheDocument();
   });
 
-  it("shows the paired scale as offline when the scale stream reports disconnected", () => {
+  it("distinguishes a disconnected scale, an active scan and a connection attempt", () => {
     useScaleStore.setState({
       scaleConnection: "live",
       scaleMessage: {
@@ -356,11 +363,38 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(screen.getByText("Scale off")).toBeInTheDocument();
-    expect(screen.getByText("Connection lost")).toBeInTheDocument();
-    expect(screen.getByText("--.- g")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
+    expect(screen.getByText("Scale disconnected")).toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent(/^Scale disconnected$/);
+    expect(screen.queryByText("Scale off")).not.toBeInTheDocument();
+    expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
+    expect(screen.queryByText("--.- g")).not.toBeInTheDocument();
+    expect(screen.queryByText("Scanning…")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tare" })).not.toBeInTheDocument();
+    const refresh = screen.getByRole("button", { name: "Refresh" });
+    expect(refresh).toBeEnabled();
+    refresh.focus();
+    const reconnect = useDevicesStore.getState().requestScaleReconnect;
+    act(() => useDevicesStore.setState({ scanning: true }));
+    expect(status).toHaveTextContent(/^Scale disconnected Scanning…$/);
+    expect(refresh).toHaveTextContent("Scanning…");
+    expect(refresh).toHaveAccessibleName("Refresh");
+    expect(refresh).toHaveAttribute("aria-disabled", "true");
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(reconnect).not.toHaveBeenCalled();
+
+    act(() =>
+      useDevicesStore.setState({
+        scanning: false,
+        connectionStatus: { phase: "connectingScale", foundMachines: [], foundScales: [] },
+      }),
+    );
+    expect(status).toHaveTextContent(/^Connecting scale$/);
+    expect(screen.queryByText("Scanning…")).not.toBeInTheDocument();
+    expect(refresh).toHaveFocus();
+    fireEvent.click(refresh);
+    expect(reconnect).toHaveBeenCalledTimes(1);
   });
 
   it("does not show a stale connected scale row as paired without scale stream proof", () => {
@@ -385,8 +419,8 @@ describe("DashboardPage", () => {
 
     render(<DashboardPage />);
 
-    expect(screen.getByText("No signal")).toBeInTheDocument();
-    expect(screen.getByText("Connection lost")).toBeInTheDocument();
+    expect(screen.getByText("No scale signal")).toBeInTheDocument();
+    expect(screen.queryByText("Connection lost")).not.toBeInTheDocument();
     expect(screen.getByText("--.- g")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeInTheDocument();
     expect(screen.queryByText("Paired")).not.toBeInTheDocument();
@@ -513,6 +547,109 @@ describe("DashboardPage", () => {
         ],
       },
     });
+  });
+
+  it("waits for the current shot and a matching live reading before showing measured yield", () => {
+    queryMocks.useMachineStateQuery.mockReturnValue({ data: buildSnapshot("espresso") });
+    const shot = buildTelemetrySample("espresso", "preinfusion", {
+      timestamp: "2026-03-25T10:00:00.000Z",
+    });
+    useScaleStore.setState({
+      scaleConnection: "live",
+      scaleMessage: { timestamp: "2026-03-25T09:59:00.000Z", weight: 39.2 },
+    });
+    render(<DashboardPage />);
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("No reading");
+    expect(cup).toHaveTextContent("Target 36 g");
+    expect(cup).not.toHaveTextContent(/39\.2|left|over|1:/);
+    act(() => useMachineStore.setState({ telemetry: [shot] }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() => useScaleStore.setState({ scaleMessage: { timestamp: "invalid", weight: 39.2 } }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() => useScaleStore.setState({ scaleMessage: { timestamp: shot.timestamp, weight: 0 } }));
+    expect(cup).toHaveTextContent("36.0 g left");
+    act(() => useMachineStore.setState({ liveConnection: "idle" }));
+    expect(cup).toHaveTextContent("No reading");
+  });
+
+  it.each([
+    [35.94, "35.9", "0.1 g left"],
+    [36.05, "36.0", "0.0 g left"],
+    [36.06, "36.1", "0.1 g over"],
+  ] as const)(
+    "compares the displayed weight with the goal at %s g",
+    (weight, actual, remaining) => {
+      const timestamp = "2026-03-25T10:00:00.000Z";
+      useScaleStore.setState({ scaleConnection: "live", scaleMessage: { timestamp, weight } });
+      render(<DashboardTabletShotSummary startedAt={timestamp} />);
+      const cup = screen.getByTestId("dashboard-shot-summary");
+      expect(cup).toHaveTextContent(remaining);
+      expect(cup).toHaveTextContent(`${actual} g of 36 g`);
+    },
+  );
+
+  it("tracks a changed target, equality and overshoot without requesting a stop", () => {
+    const reading = { timestamp: "2026-03-25T10:00:00.000Z", weight: 28.9 };
+    useScaleStore.setState({ scaleConnection: "live", scaleMessage: reading });
+    const { rerender } = render(
+      <DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />,
+    );
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("7.1 g left");
+    expect(cup).toHaveTextContent("28.9 g of 36 g");
+
+    queryMocks.useWorkflowQuery.mockReturnValue({ data: { context: { targetYield: 30.5 } } });
+    rerender(<DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />);
+    expect(cup).toHaveTextContent("1.6 g left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 30.5 } }));
+    expect(cup).toHaveTextContent("0.0 g left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 31.2 } }));
+    expect(cup).toHaveTextContent("0.7 g over");
+    expect(cup).toHaveTextContent("31.2 g of 30.5 g");
+    expect(requestMachineStateMutate).not.toHaveBeenCalled();
+    expect(tareScaleMutate).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes a missing scale or target from a measured zero", () => {
+    const { rerender } = render(
+      <DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />,
+    );
+    const cup = screen.getByTestId("dashboard-shot-summary");
+    expect(cup).toHaveTextContent("No reading");
+    expect(cup).toHaveTextContent("Target 36 g");
+    const reading = { timestamp: "2026-03-25T10:00:00.000Z", weight: 0 };
+    act(() => useScaleStore.setState({ scaleConnection: "live", scaleMessage: reading }));
+    expect(cup).toHaveTextContent("36.0 g left");
+    act(() => useScaleStore.setState({ scaleConnection: "error" }));
+    expect(cup).toHaveTextContent("No reading");
+    act(() =>
+      useScaleStore.setState({ scaleConnection: "live", scaleMessage: { status: "disconnected" } }),
+    );
+    expect(cup).not.toHaveTextContent("left");
+    act(() => useScaleStore.setState({ scaleMessage: { ...reading, weight: 12.3 } }));
+    for (const targetYield of [undefined, 0, -1]) {
+      queryMocks.useWorkflowQuery.mockReturnValue({ data: { context: { targetYield } } });
+      rerender(<DashboardTabletShotSummary startedAt="2026-03-25T10:00:00.000Z" />);
+      expect(cup).toHaveTextContent("12.3 g");
+      expect(cup).toHaveTextContent("No target");
+      expect(cup).not.toHaveTextContent("left");
+    }
+  });
+
+  it("shows only the current espresso segment after a quick restart", () => {
+    queryMocks.useMachineStateQuery.mockReturnValue({ data: buildSnapshot("espresso") });
+    useMachineStore.setState({
+      telemetry: [
+        buildTelemetrySample("espresso", "pouring", { shotElapsedSeconds: 19 }),
+        buildTelemetrySample("idle"),
+        buildTelemetrySample("espresso", "preparingForShot", { shotElapsedSeconds: 0 }),
+      ],
+    });
+    render(<DashboardPage />);
+    expect(
+      within(screen.getByTestId("dashboard-tablet-shot-workspace")).getByTestId("telemetry-chart"),
+    ).toHaveTextContent("samples:1");
   });
 
   it("switches tablet focus to telemetry when telemetry reports an espresso shot", async () => {
@@ -759,34 +896,34 @@ describe("DashboardPage", () => {
   });
 
   it.each([
-    ["shot-42", "2026-03-25T10:00:01.000Z", "6.8"],
-    ["other-shot", "2026-03-25T10:00:01.000Z", "Unknown"],
-    ["shot-42", "2026-03-25T10:00:28.000Z", "Unknown"],
-  ])("links to shot-42 and checks the grind for detail %s at %s", (id, timestamp, expected) => {
+    ["shot-42", "Saved · 6.8"],
+    ["other-shot", "Unavailable"],
+  ])("checks the detail ID before showing the saved grind for %s", (id, expected) => {
     queryMocks.useMachineStateQuery.mockReturnValue({
       data: buildSnapshot("idle"),
       error: null,
     });
-    queryMocks.useLatestShotQuery.mockReturnValue({
-      data: {
-        id: "shot-42",
-        timestamp: "2026-03-25T10:00:01.000Z",
-        workflow: queryMocks.useWorkflowQuery().data,
+    useMachineStore.setState({
+      shotState: {
+        event: "state",
+        state: "pouring",
+        shotId: "shot-42",
+        timestamp: "2026-03-25T10:00:27.000Z",
       },
-      error: null,
-      isPending: false,
     });
     capturePostShotSummaryFixture();
-    queryMocks.useShotQuery.mockReturnValue({
-      data: { id, timestamp, workflow: { context: { grinderSetting: "6.8" } } },
+    queryMocks.useRecapShotQuery.mockReturnValue({
+      data: { id, workflow: { context: { grinderSetting: "6.8" } } },
     });
     render(<DashboardPage />);
 
-    expect(screen.getByText("Saved · " + expected)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Shots" })).toHaveAttribute(
-      "href",
-      "/history?shotId=shot-42",
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    const link = within(screen.getByTestId("dashboard-tablet-post-shot-summary")).queryByRole(
+      "link",
+      { name: "Shots" },
     );
+    if (id === "shot-42") expect(link).toHaveAttribute("href", "/history?shotId=shot-42");
+    else expect(link).not.toBeInTheDocument();
   });
 
   it("leads to setup when Analyze is tapped without an API key", () => {

@@ -231,8 +231,8 @@ export function createBridgeClient(baseUrl: string) {
     async getLatestShot() {
       return request("/api/v1/shots/latest", latestShotResponseSchema);
     },
-    async getShot(id: string) {
-      return request(`/api/v1/shots/${encodeURIComponent(id)}`, shotDetailSchema);
+    async getShot(id: string, options?: Pick<RequestInit, "cache" | "signal">) {
+      return request(`/api/v1/shots/${encodeURIComponent(id)}`, shotDetailSchema, options);
     },
     async requestMachineState(nextState: string) {
       const parsedState = machineStateChangeSchema.parse(nextState);
@@ -374,6 +374,9 @@ export function createBridgeClient(baseUrl: string) {
     },
     createMachineSnapshotSocket() {
       return new WebSocket(`${toWebSocketUrl(origin)}/ws/v1/machine/snapshot`);
+    },
+    createShotStateSocket() {
+      return new WebSocket(`${toWebSocketUrl(origin)}/ws/v1/machine/shotState`);
     },
     createScaleSnapshotSocket() {
       return new WebSocket(`${toWebSocketUrl(origin)}/ws/v1/scale/snapshot`);

@@ -32,7 +32,7 @@ test("retains shot facts when Workflow arrives during extraction", async ({
   await app.advanceStep();
   const summary = page.getByTestId("dashboard-tablet-post-shot-summary");
   await expect(summary).toBeVisible();
-  await expect(summary.getByText("Saved · Unknown")).toBeVisible();
+  await expect(summary.getByText("Unavailable")).toBeVisible();
   for (const fact of ["House", "Red Brick", "target 36 g", "-17.4 g", "1:1.0", "target 1:2.0"]) {
     await expect(summary.getByText(fact, { exact: true })).toBeVisible();
   }

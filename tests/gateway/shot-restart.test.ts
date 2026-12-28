@@ -163,6 +163,59 @@ it.concurrent.for(["confirmed", "newer choice", "manual conflict", "same bag edi
   },
 );
 
+it.concurrent(
+  "keeps a correction pending across restart until its exact upload arrives",
+  { timeout: 35000 },
+  async (context) => {
+    const { expect } = context;
+    const { dir, start, stop, request, inspect, views, assign, brew } = await fixture(context);
+    await start();
+    const bags = "/__control/bags";
+    const [original, corrected, current] = (await request(bags)).bags;
+    await request("/__control/bag-records", { recentIds: [original.id] });
+    await brew();
+    const [event] = (await inspect()).events;
+    const editId = await assign(corrected.id);
+    const shot = { shotId: event.shotId, bagId: corrected.id };
+    expect(await views()).toMatchObject([{ ...shot, status: "pending" }]);
+    expect(await request(bags, { ...(await request(bags)), bagId: current.id })).toEqual({
+      accepted: true,
+    });
+    await stop();
+    await start();
+
+    const backSync = { ...event, type: "shotBackSynced" };
+    await inspect({ event: { ...event, shotId: "unrelated" } });
+    await inspect({ event: { type: event.type, shotId: event.shotId } });
+    await inspect({ event: { type: backSync.type, visualizerId: event.visualizerId } });
+    await inspect({ event: backSync });
+    await brew();
+    expect((await views())[0]).toMatchObject({ ...shot, status: "pending" });
+    const waiting = await inspect();
+    expect(waiting.events.map((e) => e.shotId)).toEqual([event.shotId, "brew-2"]);
+    expect(waiting.requests).toEqual([]);
+    expect((await request(bags)).activeId).toBe(current.id);
+
+    expect((await inspect({ offline: true, event })).requests).toEqual([]);
+    expect((await views())[0]).toMatchObject({ ...shot, status: "syncing" });
+    await inspect({ offline: false });
+    const path = "/shots/" + event.visualizerId;
+    const get = { method: "GET", path };
+    const patch = { method: "PATCH", path, body: { shot: { coffee_bag_id: corrected.id } } };
+    await expect
+      .poll(() => new ShotVisualizer(dir).requests, { timeout: 5000 })
+      .toMatchObject([get, patch, get]);
+    const linked = { ...shot, status: "linked", undoId: editId };
+    expect((await views())[0]).toMatchObject(linked);
+    await inspect({ event });
+    const replay = await inspect({ event: backSync });
+    expect(replay.requests).toMatchObject([get, patch, get, get, get]);
+    expect(replay.remote[0]).toMatchObject({ id: event.visualizerId, coffee_bag_id: corrected.id });
+    expect((await views())[0]).toMatchObject(linked);
+    expect((await request(bags)).activeId).toBe(current.id);
+  },
+);
+
 it.concurrent.for([
   { block: { AutoUpload: false }, enable: { AutoUpload: true } },
   { block: { Username: "" }, enable: { Username: "test-user" } },

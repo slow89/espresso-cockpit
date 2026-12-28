@@ -181,7 +181,7 @@ export function buildMonitorStatusItems({
       label: usesShotTimeline ? "Shot time" : "Timeline",
       value: activeSample
         ? formatTelemetryClock(getSampleXValue(activeSample, usesShotTimeline))
-        : "0:00.0",
+        : "—",
     },
     ...compactReadouts.map((series) => ({
       detail: getCompactSeriesDetail(series, activeSample),
@@ -509,7 +509,7 @@ function getCompactSeriesDetail(
   return delta == null ? "Live" : delta;
 }
 
-function formatMachinePhase(state: string, substate: string) {
+export function formatMachinePhase(state: string, substate: string) {
   if (substate && substate !== state) {
     return `${startCase(state)} / ${startCase(substate)}`;
   }

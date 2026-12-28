@@ -216,12 +216,13 @@ test.describe("waiting profile draft", () => {
     ).toBe("Turbo");
   });
 
-  test("drops a stored draft from an earlier store version, with a one-time notice", async ({
+  test("@smoke drops a stored draft from an earlier store version, with a one-time notice", async ({
     app,
     browserSignals,
     page,
   }) => {
     await app.gotoScenario({ route: "/workflows", scenarioId: "workflows-default" });
+    await expect(libraryRow(page, "Turbo")).toBeVisible();
     await page.evaluate(() => {
       const profile = { steps: [], title: "Turbo" };
 
@@ -246,6 +247,7 @@ test.describe("waiting profile draft", () => {
 
     await expect(page).toHaveURL(/\/workflows$/);
     await expect(droppedNoticeRow(page)).toBeVisible();
+    await expect(libraryRow(page, "Turbo")).toBeVisible();
     await expect(page.getByTestId("profiles-header").getByRole("link")).toHaveCount(0);
     await expect(libraryRow(page, "Turbo").getByText("Draft", { exact: true })).toHaveCount(0);
     await assertTabletSizing(droppedNoticeRow(page));
@@ -265,6 +267,8 @@ test.describe("waiting profile draft", () => {
     await expect(droppedNoticeRow(page)).toHaveCount(0);
     await page.goto("/workflows/edit");
     await expect(page).toHaveURL(/\/workflows$/);
+    await expect(libraryRow(page, "Turbo")).toBeVisible();
+    await expect(droppedNoticeRow(page)).toHaveCount(0);
     assertNoAppErrors(browserSignals, {
       allowedNetworkFailures: [{ failure: "net::ERR_ABORTED", path: "/api/v1/" }],
     });

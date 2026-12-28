@@ -152,6 +152,43 @@ describe("TelemetryChart", () => {
     expect(screen.getAllByText("0:01.0").length).toBeGreaterThan(0);
   });
 
+  it("scrubs by sample across irregular shot times without inventing missing yield", () => {
+    const data = [
+      samples[0]!,
+      { ...samples[1]!, weight: null },
+      { ...samples[1]!, shotElapsedSeconds: 8, pressure: 0, flow: 0, weight: 36 },
+    ];
+    render(<TelemetryChart data={data} frozen />);
+    const cursor = screen.getByRole("slider", { name: "Shot time" });
+    expect(cursor).toHaveAttribute(
+      "aria-valuetext",
+      "8.0 s, Pouring, Pressure 0.0 bar, Flow 0.0 ml/s, Yield 36.0 g",
+    );
+    fireEvent.keyDown(cursor, { key: "ArrowLeft" });
+    expect(cursor).toHaveAttribute(
+      "aria-valuetext",
+      "1.0 s, Pouring, Pressure 9.0 bar, Flow 2.5 ml/s, Yield unavailable",
+    );
+    fireEvent.keyDown(cursor, { key: "Home" });
+    expect(cursor).toHaveAttribute(
+      "aria-valuetext",
+      "0.0 s, Preinfusion, Pressure 1.0 bar, Flow 0.5 ml/s, Yield 0.0 g",
+    );
+    fireEvent.keyDown(cursor, { key: "End" });
+    expect(cursor).toHaveAttribute("aria-valuenow", "8");
+  });
+
+  it("handles an empty or single-sample recording", () => {
+    const { rerender } = render(<TelemetryChart data={[]} frozen />);
+    expect(screen.getByText("No recorded telemetry")).toBeVisible();
+    rerender(<TelemetryChart data={[{ ...samples[0]!, weight: null }]} frozen />);
+    expect(screen.getByRole("slider")).toHaveAttribute(
+      "aria-valuetext",
+      expect.stringContaining("Yield unavailable"),
+    );
+    expect(screen.queryByText(/NaN|Infinity/)).toBeNull();
+  });
+
   it("opens the tablet config overlay and updates the preset", () => {
     render(<TelemetryChart data={samples} layout="tablet" />);
 

@@ -1,0 +1,150 @@
+.brew-focus {
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.brew-yield {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 8px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.brew-dial {
+  position: relative;
+  width: min(35vw, 26vh, 300px);
+}
+
+.brew-dial svg {
+  width: 100%;
+  display: block;
+}
+
+.brew-countdown {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding-top: 12%;
+  font-size: clamp(14px, 2.2vw, 22px);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.brew-countdown strong {
+  font-size: min(8vw, 6vh, 68px);
+  letter-spacing: -0.055em;
+  line-height: 1.1;
+}
+
+.brew-cup-detail {
+  font-size: clamp(16px, 2vw, 22px);
+  font-weight: 600;
+}
+
+.brew-focus [data-reading] {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+}
+
+.brew-focus [data-reading] p + p {
+  font-size: clamp(14px, 2.45vw, 28px);
+  line-height: 1.25;
+  text-transform: none;
+  letter-spacing: -0.04em;
+}
+
+.brew-focus [data-reading="Pressure"] p {
+  color: #f7b437;
+}
+
+.brew-focus [data-reading="Flow"] p {
+  color: #39c97b;
+}
+
+.brew-focus button[aria-label="Open chart controls"] {
+  min-width: 48px;
+  min-height: 48px;
+}
+
+@media (orientation: landscape) and (min-width: 760px) {
+  .brew-focus {
+    grid-template-columns: minmax(0, 1fr) 27%;
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .brew-yield {
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+    justify-content: center;
+    border-left: 1px solid var(--border);
+  }
+
+  .brew-dial {
+    width: min(96%, 42vh);
+  }
+
+  .brew-countdown strong {
+    font-size: min(5.9vw, 9.8vh);
+  }
+}
+
+@media (orientation: portrait) and (max-width: 1279px) {
+  [data-brew-mode="shot"] .brew-shot-status {
+    display: block;
+  }
+
+  .brew-shot-status [data-reading] {
+    display: none;
+  }
+
+  .brew-shot-status .brew-phase {
+    justify-content: center;
+    width: 100%;
+    border: none;
+  }
+
+  .brew-shot-status .brew-phase p {
+    font-size: clamp(14px, 2.25vw, 22px);
+    line-height: 1.1;
+  }
+
+  .brew-focus [data-reading] p + p {
+    font-size: 3vw;
+  }
+}
+
+@media (max-width: 599px) {
+  .brew-yield h2 {
+    display: none;
+  }
+  .brew-focus [data-reading] {
+    padding: 2px;
+  }
+  .brew-focus [data-reading] p + p {
+    font-size: 2.8vw;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .brew-yield h2 {
+    display: none;
+  }
+
+  .brew-dial {
+    width: min(90%, 26vh);
+  }
+
+  .brew-countdown {
+    font-size: 14px;
+  }
+
+  .brew-countdown strong {
+    font-size: 7vh;
+  }
+}

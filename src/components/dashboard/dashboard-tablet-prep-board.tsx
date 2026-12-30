@@ -1,3 +1,4 @@
+import { BrewGrind } from "./brew-grind";
 import { RecipePresetRow, RecipeValueControl } from "@/components/recipe/recipe-controls";
 import { DashboardTabletPrepStatus } from "@/components/dashboard/dashboard-tablet-prep-status";
 import type {
@@ -94,6 +95,7 @@ function DashboardTabletRecipeCard({
           presets={drinkPresets}
           value={drinkValue}
         />
+        <BrewGrind disabled={disabled} />
       </div>
     </section>
   );

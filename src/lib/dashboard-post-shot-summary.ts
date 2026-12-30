@@ -1,6 +1,6 @@
 import type { TelemetrySample } from "@/lib/telemetry";
 import { isShotActiveMachinePhase } from "@/lib/telemetry";
-import type { ShotRecord, WorkflowRecord } from "@/rest/types";
+import type { ShotState, WorkflowRecord } from "@/rest/types";
 
 export const minimumPostShotSummarySeconds = 5;
 
@@ -145,17 +145,12 @@ export function getPostShotActualRatio(summary: DashboardPostShotSummary) {
 
 export function getPostShotHistoryShotId(
   summary: DashboardPostShotSummary,
-  latestShot: ShotRecord | null | undefined,
+  shotState: ShotState | null,
 ) {
-  const latestShotId = latestShot?.id;
-  const latestShotTimestampMs = getTimestampMs(latestShot?.timestamp ?? undefined);
-  const summaryStartedAtMs = getTimestampMs(summary.startedAt);
-
-  if (!latestShotId || latestShotTimestampMs == null || summaryStartedAtMs == null) {
-    return null;
-  }
-
-  return latestShotTimestampMs >= summaryStartedAtMs ? latestShotId : null;
+  // Bridge stamps each shotState frame with the machine snapshot that drove it.
+  return shotState && summary.telemetry.some((sample) => sample.timestamp === shotState.timestamp)
+    ? shotState.shotId
+    : null;
 }
 
 function getTimestampMs(timestamp: string | undefined) {

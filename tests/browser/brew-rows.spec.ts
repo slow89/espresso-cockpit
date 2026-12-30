@@ -1,6 +1,6 @@
 import { assertNoAppErrors, expect, test } from "./fixtures";
 
-test("@smoke keeps six landscape Brew rows usable without :has() on WebView 91", async ({
+test("@smoke keeps seven landscape Brew rows usable without :has() on WebView 91", async ({
   app,
   browserSignals,
   page,
@@ -8,7 +8,7 @@ test("@smoke keeps six landscape Brew rows usable without :has() on WebView 91",
   test.skip(testInfo.project.name !== "tablet-7-landscape");
   await app.gotoScenario({ route: "/", scenarioId: "dashboard-idle" });
   const board = page.getByTestId("dashboard-tablet-prep-board");
-  await expect(board.getByRole("group")).toHaveCount(6);
+  await expect(board.getByRole("group")).toHaveCount(7);
   await board.getByRole("button", { name: "200ml" }).tap();
   await expect.poll(async () => (await app.readWorkflow()).hotWaterData?.volume).toBe(200);
 
@@ -55,9 +55,9 @@ test("@smoke keeps six landscape Brew rows usable without :has() on WebView 91",
           bottom = box.bottom;
           if (Math.abs(box.width - width) > 1) errors.push(row.ariaLabel + " is not full width");
         }
-        const buttons = [...controls.querySelectorAll("button")];
+        const buttons = [...controls.querySelectorAll<HTMLElement>("button, input")];
         const targets = buttons.map((button) => button.getBoundingClientRect());
-        if (targets.length !== 36) errors.push("missing controls");
+        if (targets.length !== 39) errors.push("missing controls");
         const overlaps = (a: DOMRect, b: DOMRect) =>
           a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
         for (const [i, box] of targets.entries()) {

@@ -90,7 +90,7 @@ test("@smoke reviews the same shot in recap and History only after espresso ends
       await page.setViewportSize({ width: 1024, height: 600 });
     }
   }
-  assertNoAppErrors(browserSignals);
+  assertReviewRequests(browserSignals);
 });
 
 for (const variant of [
@@ -211,11 +211,30 @@ for (const variant of [
           .toContain("10.0 s, Pouring, Pressure 9.1 bar, Flow 2.4 ml/s, Yield 3.2 g");
       }
     }
-    assertNoAppErrors(browserSignals);
+    assertReviewRequests(browserSignals);
+  });
+}
+
+function assertReviewRequests(signals: Parameters<typeof assertNoAppErrors>[0]) {
+  // StrictMode can cancel the first detail GET when it remounts Recap in development.
+  const dev = process.env.PLAYWRIGHT_PRODUCTION !== "1";
+  expect(signals.networkErrors.length).toBeLessThanOrEqual(dev ? 1 : 0);
+  assertNoAppErrors(signals, {
+    allowedNetworkFailures: [
+      {
+        method: "GET",
+        path: "http://127.0.0.1:18080/api/v1/shots/shot-1",
+        failure: "net::ERR_ABORTED",
+      },
+    ],
   });
 }
 
 async function openShot(page: Page, request: APIRequestContext, start: () => Promise<void>) {
+  let shotState: WebSocketRoute | undefined;
+  await page.routeWebSocket("**/ws/v1/machine/shotState", (socket) => {
+    shotState = socket;
+  });
   let machine: WebSocketRoute | undefined;
   let scale: WebSocketRoute | undefined;
   await page.routeWebSocket("**/ws/v1/machine/snapshot", (socket) => {
@@ -228,6 +247,17 @@ async function openShot(page: Page, request: APIRequestContext, start: () => Pro
   const shot: ShotDetailRecord = await (
     await request.get("http://127.0.0.1:18080/api/v1/shots/shot-1")
   ).json();
-  await expect.poll(() => Boolean(machine && scale)).toBe(true);
+  await expect.poll(() => Boolean(machine && scale && shotState)).toBe(true);
+  shotState!.send(
+    JSON.stringify({
+      event: "state",
+      state: "pouring",
+      timestamp: shot.measurements[1]!.machine.timestamp,
+      shotId: shot.id,
+      scaleConnected: true,
+      scaleLost: false,
+      machineHasAutonomousSAW: false,
+    }),
+  );
   return { machine: machine!, scale: scale!, shot };
 }

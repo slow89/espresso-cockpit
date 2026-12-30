@@ -5,6 +5,8 @@ import { DashboardPostShotAnalysis } from "@/components/dashboard/dashboard-post
 import { ShotBagMatch } from "@/components/shot-bag-match";
 import { TelemetryChart } from "@/components/telemetry-chart";
 import { Button } from "@/components/ui/button";
+import { grindLabel } from "@/lib/grind";
+import { useRecapShotQuery } from "@/rest/queries";
 import { cn } from "@/lib/utils";
 import { useDashboardPostShotSummaryModel } from "./dashboard-view-model";
 
@@ -47,6 +49,16 @@ interface PostShotFactsProps {
 }
 
 function PostShotFacts({ model }: PostShotFactsProps) {
+  const { data, isError } = useRecapShotQuery(model.historyShotId, model.summary.localId);
+  const extractionId = model.telemetry.at(-1)?.extractionId;
+  const matched =
+    !isError &&
+    data?.id &&
+    data.id === model.historyShotId &&
+    (!extractionId || data.extractionId === extractionId)
+      ? data
+      : null;
+  const saved = matched ? grindLabel(matched.workflow?.context?.grinderSetting) : null;
   return (
     <div className="border-b border-border/60 px-3 py-2.5 md:px-4">
       <p className="sr-only">Shot complete</p>
@@ -58,19 +70,19 @@ function PostShotFacts({ model }: PostShotFactsProps) {
           {!model.shotBag && <p className="truncate text-muted-foreground">{model.subtitle}</p>}
         </div>
 
-        {model.historyShotId ? (
+        {matched?.id ? (
           <Button
             asChild
             className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             size="sm"
             variant="secondary"
           >
-            <Link search={{ shotId: model.historyShotId }} to="/history">
+            <Link search={{ shotId: matched.id }} to="/history">
               <TimerReset className="size-3.5" />
               <span>Shots</span>
             </Link>
           </Button>
-        ) : (
+        ) : isError || data ? null : (
           <Button
             className="h-11 rounded-[4px] px-2.5 font-mono text-[0.74rem] font-semibold"
             disabled
@@ -103,6 +115,10 @@ function PostShotFacts({ model }: PostShotFactsProps) {
           value={model.yieldValue}
         />
         <MetricBlock detail={model.targetRatioLabel} label="Ratio" value={model.ratioValue} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-border/60 pt-2 font-mono text-xs tabular-nums">
+        <span className="font-semibold uppercase tracking-wider text-muted-foreground">Grind</span>
+        <span>{saved ? `Saved · ${saved}` : "Unavailable"}</span>
       </div>
     </div>
   );

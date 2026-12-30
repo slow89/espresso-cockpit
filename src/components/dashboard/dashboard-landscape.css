@@ -32,7 +32,7 @@
   .brew-row {
     display: flex;
     flex-wrap: wrap;
-    padding-block: 2px;
+    padding-block: 1px;
     align-items: center;
     gap: 4px 3.5%;
     border-bottom: 1px solid var(--border);
@@ -67,6 +67,10 @@
     padding: 0;
     margin: 0;
     background: transparent;
+  }
+
+  .brew-row .brew-grind-step {
+    grid-template-columns: 48px minmax(4rem, 1fr) 48px;
   }
 
   .brew-step button {

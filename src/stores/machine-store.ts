@@ -7,6 +7,8 @@ import { bridgeQueryKeys, getGatewayOrigin } from "@/rest/queries";
 import {
   machineWaterLevelsSchema,
   machineSnapshotSchema,
+  shotStateSchema,
+  type ShotState,
   timeToReadySnapshotSchema,
   type MachineWaterLevels,
   type MachineStateChange,
@@ -29,6 +31,8 @@ interface MachineState {
   error: string | null;
   liveConnection: LiveConnectionState;
   machineSocket: WebSocket | null;
+  shotStateSocket: WebSocket | null;
+  shotState: ShotState | null;
   timeToReady: TimeToReadySnapshot | null;
   timeToReadySocket: WebSocket | null;
   telemetry: TelemetrySample[];
@@ -60,6 +64,8 @@ export const useMachineStore = create<MachineState>((set, get) => ({
   error: null,
   liveConnection: "idle",
   machineSocket: null,
+  shotStateSocket: null,
+  shotState: null,
   telemetry: [],
   timeToReady: null,
   timeToReadySocket: null,
@@ -115,6 +121,12 @@ export const useMachineStore = create<MachineState>((set, get) => ({
                 previousTelemetry,
                 queryClient.getQueryData<WorkflowRecord>(bridgeQueryKeys.workflow(gatewayOrigin)),
               );
+              void queryClient.invalidateQueries({
+                queryKey: bridgeQueryKeys.workflow(gatewayOrigin),
+              });
+              void queryClient.invalidateQueries({
+                queryKey: bridgeQueryKeys.shots(gatewayOrigin),
+              });
             }
 
             set({
@@ -198,7 +210,17 @@ export const useMachineStore = create<MachineState>((set, get) => ({
         sendErrorMessage: "Machine water levels stream is not connected",
       });
 
+      const shotStateStream = createBridgeStream({
+        createSocket: () => client.createShotStateSocket(),
+        handlers: {
+          onMessage: (shotState) => set({ shotState }),
+        },
+        schema: shotStateSchema,
+        sendErrorMessage: "Shot state stream is not connected",
+      });
+
       set({
+        shotStateSocket: shotStateStream.socket,
         liveConnection: "connecting",
         machineSocket: machineStream.socket,
         timeToReady: null,
@@ -215,6 +237,7 @@ export const useMachineStore = create<MachineState>((set, get) => ({
     }
   },
   disconnectLive() {
+    get().shotStateSocket?.close();
     const currentMachineSocket = get().machineSocket;
     const currentTimeToReadySocket = get().timeToReadySocket;
     const currentWaterSocket = get().waterSocket;
@@ -236,6 +259,8 @@ export const useMachineStore = create<MachineState>((set, get) => ({
     set({
       liveConnection: "idle",
       machineSocket: null,
+      shotStateSocket: null,
+      shotState: null,
       telemetry: [],
       timeToReady: null,
       timeToReadySocket: null,

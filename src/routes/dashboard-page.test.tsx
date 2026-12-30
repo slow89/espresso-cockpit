@@ -37,6 +37,7 @@ vi.mock("@/lib/shot-analysis", async () => {
 const queryMocks = vi.hoisted(() => ({
   useBridgeSettingsQuery: vi.fn(),
   useLatestShotQuery: vi.fn(),
+  useRecapShotQuery: vi.fn(),
   useMachineStateQuery: vi.fn(),
   useRequestMachineStateMutation: vi.fn(),
   useTareScaleMutation: vi.fn(),
@@ -65,9 +66,11 @@ vi.mock("@/rest/queries", async () => {
     ...actual,
     useBridgeSettingsQuery: queryMocks.useBridgeSettingsQuery,
     useLatestShotQuery: queryMocks.useLatestShotQuery,
+    useRecapShotQuery: queryMocks.useRecapShotQuery,
     useMachineStateQuery: queryMocks.useMachineStateQuery,
     useRequestMachineStateMutation: queryMocks.useRequestMachineStateMutation,
     useTareScaleMutation: queryMocks.useTareScaleMutation,
+    useRefreshWorkflowMutation: () => ({ isPending: false }),
     useUpdateWorkflowMutation: queryMocks.useUpdateWorkflowMutation,
     useWorkflowQuery: queryMocks.useWorkflowQuery,
   };
@@ -98,6 +101,7 @@ describe("DashboardPage", () => {
     useMachineStore.setState({
       error: null,
       liveConnection: "live",
+      shotState: null,
       telemetry: [],
       timeToReady: null,
       waterLevels: null,
@@ -143,6 +147,7 @@ describe("DashboardPage", () => {
       },
       error: null,
     });
+    queryMocks.useRecapShotQuery.mockReturnValue({ data: null });
     queryMocks.useLatestShotQuery.mockReturnValue({
       data: null,
       error: null,
@@ -890,40 +895,35 @@ describe("DashboardPage", () => {
     expect(screen.getByTestId("dashboard-tablet-prep-board")).toBeInTheDocument();
   });
 
-  it("enables the shot history link once the bridge exposes the persisted shot", () => {
+  it.each([
+    ["shot-42", "Saved · 6.8"],
+    ["other-shot", "Unavailable"],
+  ])("checks the detail ID before showing the saved grind for %s", (id, expected) => {
     queryMocks.useMachineStateQuery.mockReturnValue({
       data: buildSnapshot("idle"),
       error: null,
     });
-    queryMocks.useLatestShotQuery.mockReturnValue({
-      data: {
-        id: "shot-42",
-        timestamp: "2026-03-25T10:00:01.000Z",
-        workflow: queryMocks.useWorkflowQuery().data,
+    useMachineStore.setState({
+      shotState: {
+        event: "state",
+        state: "pouring",
+        shotId: "shot-42",
+        timestamp: "2026-03-25T10:00:27.000Z",
       },
-      error: null,
-      isPending: false,
     });
-    useDashboardUiStore.getState().capturePostShotSummary(
-      [
-        buildTelemetrySample("espresso", "preparingForShot", {
-          shotElapsedSeconds: 0,
-          timestamp: "2026-03-25T10:00:00.000Z",
-        }),
-        buildTelemetrySample("espresso", "pouring", {
-          shotElapsedSeconds: 6,
-          timestamp: "2026-03-25T10:00:06.000Z",
-        }),
-      ],
-      queryMocks.useWorkflowQuery().data,
-    );
-
+    capturePostShotSummaryFixture();
+    queryMocks.useRecapShotQuery.mockReturnValue({
+      data: { id, workflow: { context: { grinderSetting: "6.8" } } },
+    });
     render(<DashboardPage />);
 
-    expect(screen.getByRole("link", { name: "Shots" })).toHaveAttribute(
-      "href",
-      "/history?shotId=shot-42",
+    expect(screen.getByText(expected)).toBeInTheDocument();
+    const link = within(screen.getByTestId("dashboard-tablet-post-shot-summary")).queryByRole(
+      "link",
+      { name: "Shots" },
     );
+    if (id === "shot-42") expect(link).toHaveAttribute("href", "/history?shotId=shot-42");
+    else expect(link).not.toBeInTheDocument();
   });
 
   it("leads to setup when Analyze is tapped without an API key", () => {

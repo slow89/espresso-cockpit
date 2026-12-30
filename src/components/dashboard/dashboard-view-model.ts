@@ -384,8 +384,10 @@ export function useDashboardPostShotSummaryModel() {
   const summary = useDashboardUiStore((state) => state.postShotSummary);
   const dismissPostShotSummary = useDashboardUiStore((state) => state.dismissPostShotSummary);
   const bags = useShotBags();
+  const shotState = useMachineStore((state) => state.shotState);
+  const extractionId = summary?.telemetry.at(-1)?.extractionId;
   const latestShotQuery = useLatestShotQuery({
-    enabled: summary != null,
+    enabled: Boolean(extractionId),
     refetchInterval: summary == null ? false : 1_000,
   });
 
@@ -398,12 +400,11 @@ export function useDashboardPostShotSummaryModel() {
   const actualRatio = getPostShotActualRatio(summary);
   const targetDose = summary.workflow.targetDoseWeight;
   const targetYield = summary.workflow.targetYield;
-  const extractionId = summary.telemetry.at(-1)?.extractionId;
   const view = extractionId ? bags?.views.get(extractionId) : undefined;
   const historyShotId = extractionId
     ? (view?.shotId ??
       (latestShotQuery.data?.extractionId === extractionId ? latestShotQuery.data.id : null))
-    : getPostShotHistoryShotId(summary, latestShotQuery.data);
+    : getPostShotHistoryShotId(summary, shotState);
   const title = summary.workflow.profileTitle ?? summary.workflow.name ?? "Shot complete";
   const targetRatio =
     targetDose != null && targetYield != null && targetDose > 0 ? targetYield / targetDose : null;

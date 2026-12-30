@@ -91,12 +91,13 @@ describe("useMachineStore", () => {
       "ws://bridge.local:8080/ws/v1/machine/snapshot",
       "ws://bridge.local:8080/ws/v1/plugins/time-to-ready.reaplugin/timeToReady",
       "ws://bridge.local:8080/ws/v1/machine/waterLevels",
+      "ws://bridge.local:8080/ws/v1/machine/shotState",
       "ws://bridge.local:8080/ws/v1/scale/snapshot",
     ]);
 
     MockWebSocket.instances[0]?.emitOpen();
     MockWebSocket.instances[2]?.emitOpen();
-    MockWebSocket.instances[3]?.emitOpen();
+    MockWebSocket.instances[4]?.emitOpen();
     MockWebSocket.instances[1]?.emitMessage({
       currentTemp: 90,
       remainingTimeMs: null,
@@ -125,10 +126,10 @@ describe("useMachineStore", () => {
       currentLevel: 48,
       refillLevel: 25,
     });
-    MockWebSocket.instances[3]?.emitMessage({
+    MockWebSocket.instances[4]?.emitMessage({
       status: "connected",
     });
-    MockWebSocket.instances[3]?.emitMessage({
+    MockWebSocket.instances[4]?.emitMessage({
       batteryLevel: 82,
       timerValue: 8,
       timestamp: "2026-03-28T20:00:08.000Z",
@@ -367,6 +368,7 @@ describe("useMachineStore", () => {
 
     useMachineStore.getState().disconnectLive();
 
+    expect(MockWebSocket.instances[3]?.readyState).toBe(3);
     expect(machineCloseSpy).toHaveBeenCalled();
     expect(timeToReadyCloseSpy).toHaveBeenCalled();
     expect(waterCloseSpy).toHaveBeenCalled();

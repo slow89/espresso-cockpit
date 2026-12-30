@@ -17,6 +17,7 @@
     "test:agent": "PLAYWRIGHT_AGENT_MODE=1 pnpm test:browser:smoke",
     "test:decaid": "bash scripts/test-decaid.sh",
     "test:browser:full": "PLAYWRIGHT_REAL_GATEWAY_URL= playwright test",
+    "test:browser:recap": "PLAYWRIGHT_REAL_GATEWAY_URL= PLAYWRIGHT_PRODUCTION=1 playwright test --project=tablet-7-landscape tests/browser/grind.spec.ts tests/browser/shot-review.spec.ts --grep '@recap|reviews the same shot'",
     "test:browser:real": "PLAYWRIGHT_REAL_GATEWAY_URL=${PLAYWRIGHT_REAL_GATEWAY_URL:-} playwright test tests/browser/real-gateway.spec.ts",
     "test:browser:smoke": "PLAYWRIGHT_REAL_GATEWAY_URL= playwright test --project=tablet-sm-portrait --project=tablet-7-landscape --grep @smoke",
     "test:browser:update-snapshots": "playwright test --update-snapshots"

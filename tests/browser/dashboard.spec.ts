@@ -166,7 +166,7 @@ test.describe("dashboard", () => {
     const ready = await status.boundingBox();
 
     const controls = board.getByRole("group").getByRole("button");
-    await expect(controls).toHaveCount(36);
+    await expect(controls).toHaveCount(38);
     for (const control of await controls.all()) {
       await expect(control).toBeInViewport({ ratio: 1 });
       const box = await control.boundingBox();

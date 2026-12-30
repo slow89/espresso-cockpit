@@ -187,6 +187,39 @@ test.describe("Gnocchi", () => {
     assertNoAppErrors(browserSignals);
   });
 
+  test("keeps Brew open when the dose changes before wake acknowledgement", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    await app.gotoScenario({ scenarioId: "dashboard-sleeping" });
+    const { videos } = trackWake(page);
+    const request = page.waitForRequest("**" + wakePath);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**" + wakePath, async (route) => {
+      await gate;
+      await route.fulfill({ body: "null", contentType: "application/json" });
+    });
+    await page.getByRole("button", { name: "Turn on machine" }).click();
+    await request;
+    const refresh = page.waitForResponse("**/api/v1/machine/state");
+    try {
+      await app.advanceStep();
+      await page.getByRole("button", { name: "Increase Dose" }).click();
+    } finally {
+      release();
+    }
+    await refresh;
+    await app.advanceStep();
+    await expect(page.getByText("Heating / Idle", { exact: true }).first()).toBeAttached();
+    await expect(page.getByRole("group", { name: "Dose", exact: true })).toContainText("19g");
+    expect(videos).toEqual([]);
+    assertNoAppErrors(browserSignals);
+  });
+
   test("plays once when the wake acknowledgement precedes the first awake snapshot", async ({
     app,
     page,

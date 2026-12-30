@@ -64,7 +64,19 @@ SKIN_DEPLOY_PORT=9000
 
 Only `TABLET_GATEWAY_ORIGIN` is required. Run `pnpm deploy:tablet` to build and serve a uniquely versioned archive. The script checks the installed skin, the default skin, and the active WebUI's `/manifest.json` against the packaged ID and version.
 
-Keep the archive URL stable for updates. If the port is busy, the script tries another port. Decaid can reject the changed URL. Free the original port and retry. A failed check does not undo an install or a default change. The script never removes a skin.
+The installer targets [Decaid v0.9.5](https://github.com/decentespresso/decaid/blob/6b7d11b99594198d3a6f699f687684930e38dc3d/assets/api/rest_v1.yml#L5853-L5877). It stops if it sees the separate `manifestId` field used for [side-by-side installations](https://github.com/decentespresso/decaid/blob/36b1f74d9da652fb7a390f9b77b0af7ccbb52de6/assets/api/rest_v1.yml#L11196-L11222). Use the direct Bridge origin. The script rejects redirects on every request.
+
+An empty skin list cannot identify the skin API. In that case the script also checks `GET /api/v1/info` and requires version `0.9.5` and the exact release commit. An unknown or mismatched build stops before installation. For a nonempty list the script checks the reported skin IDs and metadata. These checks depend on accurate Bridge replies. They cannot detect a server that hides its API differences or changes between requests.
+
+Before packaging, the script waits up to 15 seconds for the initial `GET /api/v1/webui/skins`. It makes at most 15 attempts, each lasting up to three seconds. It waits one second before retrying a connection failure or timeout. An HTTP error stops the deployment. A 401 or 403 means the Bridge refused access.
+
+Choose a stable hostname and a dedicated port. Updates must match the installed skin's exact `reaMetadata.sourceUrl`. If the port is busy, free it and retry. For a source conflict, check `SKIN_DEPLOY_HOST` and `SKIN_DEPLOY_PORT` against the original URL. The script never changes ports, migrates a source, or removes a skin.
+
+Before setting the default, the script requires the v0.9.5 install response with `success: true` and the exact archive URL. It checks the installed ID, stamped version and source URL again. Duplicate IDs and conflicting sources stop the deployment. After the change, the script reads the default back. The ID and stamped version must match. If the Bridge also reports `reaMetadata.skinId` or `reaMetadata.sourceUrl`, each must match the installation.
+
+The installer accepts plain JSON, gzip, deflate and Brotli. It limits JSON responses to 4 MiB on the wire and after each of up to five decoding steps. This limit does not apply to the skin archive.
+
+The script never retries an install or default change, including after HTTP 421. If a response is lost or a later check fails, inspect the installed and default skins before trying again. Changes may already have taken effect.
 
 </details>
 

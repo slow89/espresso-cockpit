@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 
 import { assertBottomNavReachable, assertNoAppErrors, expect, test } from "./fixtures";
 
@@ -160,6 +160,30 @@ test.describe("Gnocchi", () => {
       "/api/v1/machine/state/sleeping",
       wakePath,
     ]);
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("yields immediately if a reconnected scale drops during playback", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    let scale: WebSocketRoute | undefined;
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      scale = socket;
+      socket.send(JSON.stringify({ status: "disconnected" }));
+    });
+    await app.gotoScenario({ scenarioId: "dashboard-sleeping" });
+    await page.getByRole("button", { name: "Turn on machine" }).click();
+    await expect(page.locator("video")).toBeVisible();
+    const warning = page.getByText("Scale disconnected", { exact: true });
+    await expect(warning).toBeAttached();
+    scale!.send(JSON.stringify({ status: "connected" }));
+    await expect(warning).toHaveCount(0);
+    await expect(page.locator("video")).toBeVisible();
+    scale!.send(JSON.stringify({ status: "disconnected" }));
+    await expect(warning).toBeVisible({ timeout: 1000 });
+    await expect(page.locator("video")).toHaveCount(0);
     assertNoAppErrors(browserSignals);
   });
 

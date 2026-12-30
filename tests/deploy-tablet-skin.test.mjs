@@ -1,6 +1,20 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  link,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  stat,
+  symlink,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,6 +37,12 @@ async function listen(server) {
   return server.address().port;
 }
 
+async function writePage(cwd, page) {
+  const file = path.join(cwd, "dist/index.html");
+  await writeFile(file, page);
+  await utimes(file, 1700000000, 1700000000);
+}
+
 async function deploy(scenario) {
   const cwd = await mkdtemp(path.join(tmpdir(), "tablet-skin-"));
   onTestFinished(() => rm(cwd, { recursive: true, force: true }));
@@ -34,6 +54,9 @@ async function deploy(scenario) {
     path.join(cwd, "dist/manifest.json"),
     JSON.stringify({ ...prior, version: "0.1.4" }),
   );
+
+  await scenario.prepare?.(cwd);
+  if (scenario.page) await writePage(cwd, scenario.page);
 
   const probe = createServer();
   const port = await listen(probe);
@@ -201,16 +224,22 @@ async function deploy(scenario) {
 
   if (scenario !== "changed URL" && scenario !== "busy fresh port")
     await new Promise((resolve) => probe.close(resolve));
-  const result = await run(process.execPath, [script], {
+  const options = {
     cwd,
     env: {
-      PATH: process.env.PATH,
+      PATH: scenario.failZip ? cwd : process.env.PATH,
       TABLET_GATEWAY_ORIGIN: `http://${host}:${gatewayPort}`,
+      SHOT_ANALYSIS_API_KEY: scenario.provision ? "fictional-key" : "",
       SKIN_DEPLOY_HOST: host,
       SKIN_DEPLOY_PORT: String(port),
     },
     timeout: 27_000,
-  }).then(
+  };
+  const args = scenario.mask
+    ? ["--import", `data:text/javascript,process.umask(${scenario.mask})`, script]
+    : [script];
+  const runInstaller = () => run(process.execPath, args, options);
+  const result = await runInstaller().then(
     ({ stdout, stderr }) => ({ code: 0, stdout, stderr }),
     (error) => error,
   );
@@ -228,6 +257,8 @@ async function deploy(scenario) {
     );
   }
   return {
+    cwd,
+    runInstaller,
     result,
     installed,
     original,
@@ -304,6 +335,100 @@ test.each([
   expect(reads).toEqual([`GET ${skins}`, "GET /api/v1/info"]);
   expect(result.code).toBe(1);
   expect(result.stdout).not.toContain("Packaging");
+});
+
+test.each(["0o000", "0o022", "0o077"])(
+  "keeps a private archive owner-only under umask %s",
+  async (mask) => {
+    const { cwd, result } = await deploy({
+      mask,
+      prepare: (dir) => writeFile(path.join(dir, "espresso-cockpit.zip"), "old", { mode: 0o600 }),
+    });
+    expect(result.code, result.stderr).toBe(0);
+    expect((await stat(path.join(cwd, "espresso-cockpit.zip"))).mode & 0o777).toBe(0o600);
+  },
+);
+
+test.each([
+  ["hard link", link],
+  ["symlink", symlink],
+])("replaces an archive %s without modifying its target", async (_, makeLink) => {
+  const { cwd, result } = await deploy({
+    async prepare(dir) {
+      const target = path.join(dir, "unrelated");
+      await writeFile(target, "untouched", { mode: 0o400 });
+      await makeLink(target, path.join(dir, "espresso-cockpit.zip"));
+    },
+  });
+  expect(result.code, result.stderr).toBe(0);
+  const target = path.join(cwd, "unrelated");
+  expect(await readFile(target, "utf8")).toBe("untouched");
+  expect((await stat(target)).mode & 0o777).toBe(0o400);
+  expect((await lstat(path.join(cwd, "espresso-cockpit.zip"))).isFile()).toBe(true);
+});
+
+test("keeps the last archive and sends no writes if zip fails mid-build", async () => {
+  const { cwd, result, reads, writes } = await deploy({
+    failZip: true,
+    async prepare(dir) {
+      await writeFile(path.join(dir, "espresso-cockpit.zip"), "previous", { mode: 0o600 });
+      await writeFile(path.join(dir, "zip"), "#!/bin/sh\necho partial\nexit 9\n", { mode: 0o700 });
+    },
+  });
+  expect(result.code).toBe(1);
+  expect(reads).toEqual([`GET ${skins}`]);
+  expect(writes).toEqual([]);
+  expect(await readFile(path.join(cwd, "espresso-cockpit.zip"), "utf8")).toBe("previous");
+  expect((await readdir(cwd)).sort()).toEqual(["dist", "espresso-cockpit.zip", "scripts", "zip"]);
+});
+
+test("stages provisioning privately without writing through an existing link", async () => {
+  const { cwd, result } = await deploy({
+    mask: "0o022",
+    provision: true,
+    async prepare(dir) {
+      const target = path.join(dir, "unrelated");
+      await writeFile(target, "untouched");
+      await symlink(target, path.join(dir, "dist/shot-analysis-provision.json"));
+    },
+  });
+  expect(result.code, result.stderr).toBe(0);
+  expect(await readFile(path.join(cwd, "unrelated"), "utf8")).toBe("untouched");
+  const provision = path.join(cwd, "dist/shot-analysis-provision.json");
+  expect((await lstat(provision)).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(await readFile(provision, "utf8")).apiKey).toBe("fictional-key");
+});
+
+test("serves the current build on successive installs with equal file sizes and times", async () => {
+  const { cwd, result, runInstaller, writes } = await deploy({ page: "build A" });
+  const manifest = path.join(cwd, "dist/manifest.json");
+  const checksum = async (name) =>
+    createHash("sha256")
+      .update(await readFile(path.join(cwd, name)))
+      .digest("hex");
+
+  async function checkBuild(page, stdout) {
+    const received = await checksum("received.zip");
+    expect(received).toBe(await checksum("espresso-cockpit.zip"));
+    const unpack = async (name) =>
+      (await run("unzip", ["-p", "received.zip", name], { cwd })).stdout;
+    expect(await unpack("index.html")).toBe(page);
+    const stamped = await readFile(manifest, "utf8");
+    expect(await unpack("manifest.json")).toBe(stamped);
+    const { version } = JSON.parse(stamped);
+    expect(version).toMatch(/^0\.1\.4-dev\./);
+    expect(stdout).toContain(`Activated version: ${version}`);
+    return { received, version };
+  }
+
+  expect(result.code, result.stderr).toBe(0);
+  const first = await checkBuild("build A", result.stdout);
+  await writeFile(manifest, JSON.stringify({ ...prior, version: "0.1.4" }));
+  await writePage(cwd, "build B");
+  const second = await checkBuild("build B", (await runInstaller()).stdout);
+  expect(second.received).not.toBe(first.received);
+  expect(second.version).not.toBe(first.version);
+  expect(writes).toEqual([install, setDefault, install, setDefault]);
 });
 
 test.each(["same URL", "fresh"])("verifies the served build for %s", async (scenario) => {

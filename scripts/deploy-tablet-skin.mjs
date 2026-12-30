@@ -3,8 +3,9 @@ import { request as httpsRequest } from "node:https";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { access, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { execFile } from "node:child_process";
+import { access, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
@@ -57,7 +58,7 @@ async function main() {
   await writeShotAnalysisProvision(path.join(distDir, "shot-analysis-provision.json"));
 
   console.log(`Packaging ${skinId}@${stampedManifest.version} from dist/...`);
-  await execFileAsync("zip", ["-rFS", zipPath, "."], { cwd: distDir });
+  await packageSkin();
 
   const zipStats = await stat(zipPath);
   const server = createZipServer(zipPath, zipName);
@@ -142,6 +143,27 @@ async function main() {
   }
 }
 
+async function packageSkin() {
+  const staging = await mkdtemp(path.join(rootDir, ".skin-"));
+  const archive = path.join(staging, zipName);
+  try {
+    const output = await open(archive, "wx", 0o600);
+    try {
+      const zip = spawn("zip", ["-qr", "-", "."], {
+        cwd: distDir,
+        stdio: ["ignore", output.fd, "inherit"],
+      });
+      const [code, signal] = await once(zip, "close");
+      if (code !== 0) throw new Error(`zip failed (${signal ?? code})`);
+    } finally {
+      await output.close();
+    }
+    await rename(archive, zipPath);
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
 function expectSkin(label, actual, expected) {
   if (actual?.id !== expected.id || actual?.version !== expected.version) {
     throw new Error(
@@ -153,8 +175,7 @@ function expectSkin(label, actual, expected) {
 async function buildDeployVersion(baseVersion) {
   const timestamp = new Date()
     .toISOString()
-    .replace(/[-:]/g, "")
-    .replace(/\..+$/, "")
+    .replace(/[-:.Z]/g, "")
     .replace("T", ".");
   const gitSha = await getGitShortSha();
   const suffix = ["dev", timestamp, gitSha].filter(Boolean).join(".");
@@ -388,16 +409,13 @@ async function writeShotAnalysisProvision(filePath) {
 
   const configured = provider === "anthropic" ? apiKey !== "" : baseUrl !== "" && model !== "";
 
-  if (!configured) {
-    await rm(filePath, { force: true });
-    return;
-  }
+  await rm(filePath, { force: true });
+  if (!configured) return;
 
-  await writeFile(
-    filePath,
-    `${JSON.stringify({ apiKey, baseUrl, model, provider }, null, 2)}\n`,
-    "utf8",
-  );
+  await writeFile(filePath, `${JSON.stringify({ apiKey, baseUrl, model, provider }, null, 2)}\n`, {
+    flag: "wx",
+    mode: 0o600,
+  });
   console.log(`Bundling shot analysis provisioning (${provider}).`);
 }
 

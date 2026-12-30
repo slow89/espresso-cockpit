@@ -1,10 +1,13 @@
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
 import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { access, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { setTimeout as delay } from "node:timers/promises";
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 
 const execFileAsync = promisify(execFile);
 
@@ -25,21 +28,31 @@ async function main() {
   await access(distDir);
 
   console.log(`Checking Streamline Gateway at ${tabletGatewayOrigin}...`);
-  await expectGatewayReachable(tabletGatewayOrigin);
+  const installedSkins = await getInstalledSkins(tabletGatewayOrigin);
 
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const skinId = manifest.id;
+  if (!skinId) {
+    throw new Error(`Missing skin id in ${manifestPath}`);
+  }
+
+  await checkDeployPort(deployPort);
+  const archiveUrl = `http://${deployHost}:${deployPort}/${zipName}`;
+  findInstallation(installedSkins, skinId, archiveUrl);
+  if (installedSkins.length === 0) {
+    const build = await getJson(`${tabletGatewayOrigin}/api/v1/info`);
+    if (build?.version !== "0.9.5" || build.commit !== "6b7d11b99594198d3a6f699f687684930e38dc3d") {
+      throw new Error(
+        "Empty skin list. Cannot confirm the Decaid v0.9.5 build. No install attempted.",
+      );
+    }
+  }
+
   const stampedManifest = {
     ...manifest,
     version: await buildDeployVersion(manifest.version),
   };
   await writeFile(manifestPath, `${JSON.stringify(stampedManifest, null, 2)}\n`, "utf8");
-
-  const skinId = manifest.id;
-  const port = await findAvailablePort(deployPort);
-
-  if (!skinId) {
-    throw new Error(`Missing skin id in ${manifestPath}`);
-  }
 
   await writeShotAnalysisProvision(path.join(distDir, "shot-analysis-provision.json"));
 
@@ -51,28 +64,52 @@ async function main() {
 
   await new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, bindHost, resolve);
+    server.listen(deployPort, bindHost, resolve);
   });
-
-  const archiveUrl = `http://${deployHost}:${port}/${zipName}`;
 
   console.log(`Serving ${zipName} (${zipStats.size} bytes) from ${archiveUrl}`);
 
   try {
-    await expectReachable(archiveUrl);
-    const installResult = await postJson(`${tabletGatewayOrigin}/api/v1/webui/skins/install/url`, {
-      url: archiveUrl,
-    });
-    const skins = await getJson(`${tabletGatewayOrigin}/api/v1/webui/skins`);
-    expectSkin(
-      "Installed",
-      skins.find((skin) => skin.id === skinId),
-      stampedManifest,
+    await fetchWithContext(archiveUrl, { method: "HEAD" }, 5_000);
+    const installResult = await sendJson(
+      "POST",
+      `${tabletGatewayOrigin}/api/v1/webui/skins/install/url`,
+      {
+        url: archiveUrl,
+      },
     );
+    expectSupportedSkinIds(installResult);
+    if (
+      installResult?.success !== true ||
+      installResult.url !== archiveUrl ||
+      Object.keys(installResult).some((key) => !["success", "message", "url"].includes(key))
+    ) {
+      throw new Error(
+        "Unexpected install response. Check the installed skins before trying again.",
+      );
+    }
+    const skins = await getJson(`${tabletGatewayOrigin}/api/v1/webui/skins`);
+    expectSkin("Installed", findInstallation(skins, skinId, archiveUrl), stampedManifest);
 
     const defaultUrl = `${tabletGatewayOrigin}/api/v1/webui/skins/default`;
-    const defaultResult = await putJson(defaultUrl, { skinId });
-    expectSkin("Default", await getJson(defaultUrl), stampedManifest);
+    const defaultResult = await sendJson("PUT", defaultUrl, { skinId });
+    if (
+      defaultResult?.success !== true ||
+      (defaultResult.skinId !== undefined && defaultResult.skinId !== skinId) ||
+      Object.keys(defaultResult).some((key) => !["success", "message", "skinId"].includes(key))
+    ) {
+      throw new Error("Unexpected default skin response. Check the default in Decaid.");
+    }
+    const defaultSkin = await getJson(defaultUrl);
+    expectSkin("Default", defaultSkin, stampedManifest);
+    const metadata = defaultSkin.reaMetadata;
+    if (
+      hasManifestId(defaultSkin) ||
+      (metadata?.skinId !== undefined && metadata.skinId !== skinId) ||
+      (metadata?.sourceUrl !== undefined && metadata.sourceUrl !== archiveUrl)
+    ) {
+      throw new Error("Conflicting default skin identity or source. Check the default in Decaid.");
+    }
 
     const { serving, port: webPort } = await getJson(
       `${tabletGatewayOrigin}/api/v1/webui/server/status`,
@@ -163,64 +200,94 @@ function createZipServer(filePath, servedName) {
   });
 }
 
-async function expectReachable(url) {
-  const response = await fetchWithContext(url, { method: "HEAD" }, 5_000);
+const transientConnectionErrors = new Set([
+  "EHOSTDOWN",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ETIMEDOUT",
+]);
 
-  if (!response.ok) {
-    throw new Error(`Archive check failed for ${url}: ${response.status}`);
-  }
-}
-
-async function expectGatewayReachable(origin) {
+async function getInstalledSkins(origin) {
   const url = `${origin}/api/v1/webui/skins`;
-  let response;
+  const deadline = performance.now() + 15_000;
 
-  try {
-    response = await fetchWithContext(url, {}, 10_000);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+  const maxAttempts = 15;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const remaining = Math.floor(deadline - performance.now());
+    if (remaining <= 0) break;
+    try {
+      const skins = await getJson(url, Math.min(3_000, remaining));
+      if (performance.now() < deadline) return skins;
+      break;
+    } catch (error) {
+      const failure = error.cause;
+      const transient =
+        failure?.name === "TimeoutError" || transientConnectionErrors.has(failure?.code);
+      if (!transient) throw error;
+      if (attempt === maxAttempts || deadline - performance.now() <= 1_000) break;
+      console.warn(`${error.message}. Retrying gateway check.`);
+      await delay(1_000);
+    }
+  }
+
+  throw new Error(
+    `Gateway check exhausted its retry budget (${maxAttempts} attempts or 15 seconds). Check TABLET_GATEWAY_ORIGIN (${origin}).`,
+  );
+}
+
+function findInstallation(skins, skinId, archiveUrl) {
+  if (!Array.isArray(skins)) throw new Error("Invalid skin list.");
+  const ids = new Set();
+  for (const skin of skins) {
+    expectSupportedSkinIds(skin);
+    const metadataId = skin?.reaMetadata?.skinId;
+    if (
+      typeof skin?.id !== "string" ||
+      !skin.id.trim() ||
+      ids.has(skin.id) ||
+      (metadataId !== undefined && metadataId !== skin.id)
+    ) {
+      throw new Error("Invalid skin list. Expected unique, consistent skin IDs.");
+    }
+    ids.add(skin.id);
+  }
+
+  const installed = skins.find((skin) => skin.id === skinId);
+  if (skins.some((skin) => skin.id !== skinId && skin.reaMetadata?.sourceUrl === archiveUrl)) {
     throw new Error(
-      [
-        message,
-        "Check TABLET_GATEWAY_ORIGIN points to a running Streamline Gateway on port 8080.",
-      ].join("\n"),
+      `Source conflict for ${skinId}. Another installation uses this archive URL. Check the installed skins in Decaid.`,
+    );
+  }
+  if (installed && installed.reaMetadata?.sourceUrl !== archiveUrl) {
+    throw new Error(
+      `Source conflict for ${skinId}. The installed source does not match ${archiveUrl}. Check SKIN_DEPLOY_HOST and SKIN_DEPLOY_PORT against the original archive URL.`,
     );
   }
 
-  if (!response.ok) {
-    const text = await readResponseText(response);
+  return installed;
+}
+
+function hasManifestId(skin) {
+  return skin?.manifestId !== undefined || skin?.reaMetadata?.manifestId !== undefined;
+}
+
+function expectSupportedSkinIds(skin) {
+  if (hasManifestId(skin)) {
     throw new Error(
-      [
-        `Gateway check failed for ${url}: ${response.status}${text ? ` ${text}` : ""}`,
-        "Check TABLET_GATEWAY_ORIGIN points to a running Streamline Gateway on port 8080.",
-      ].join("\n"),
+      "Unsupported Bridge skin API with separate installation IDs and manifestId. This installer targets Decaid v0.9.5.",
     );
   }
-
-  await response.arrayBuffer();
 }
 
-async function getJson(url) {
-  const response = await fetchWithContext(url, { cache: "no-store", redirect: "error" }, 10_000);
-
-  if (!response.ok) {
-    const text = await readResponseText(response);
-    throw new Error(`GET ${url} failed: ${response.status}${text ? ` ${text}` : ""}`);
-  }
-
-  return response.json();
-}
-
-async function postJson(url, body) {
-  return sendJson("POST", url, body);
-}
-
-async function putJson(url, body) {
-  return sendJson("PUT", url, body);
+async function getJson(url, timeoutMs = 10_000) {
+  const headers = { "Cache-Control": "no-cache", Pragma: "no-cache" };
+  return JSON.parse(await fetchWithContext(url, { headers }, timeoutMs));
 }
 
 async function sendJson(method, url, body) {
-  const response = await fetchWithContext(
+  const text = await fetchWithContext(
     url,
     {
       method,
@@ -232,43 +299,76 @@ async function sendJson(method, url, body) {
     20_000,
   );
 
-  const text = await response.text();
-  const data = text ? safeJsonParse(text) : {};
-
-  if (!response.ok) {
-    throw new Error(`${method} ${url} failed: ${response.status} ${text}`);
-  }
-
-  return data;
+  return JSON.parse(text);
 }
 
-async function fetchWithContext(url, options, timeoutMs) {
-  const method = options.method ?? "GET";
+async function readResponse(response) {
+  const maxOutputLength = 4 * 1024 * 1024;
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of response) {
+    size += chunk.length;
+    if (size > maxOutputLength) throw new Error("Response exceeds 4 MiB.");
+    chunks.push(chunk);
+  }
 
+  let bytes = Buffer.concat(chunks, size);
+  const encodings = (response.headers["content-encoding"] ?? "identity").split(",");
+  if (encodings.length > 5) throw new Error("Too many Content-Encoding layers.");
+  for (const value of encodings.reverse()) {
+    const encoding = value.trim().toLowerCase();
+    if (encoding === "identity") continue;
+    if (encoding === "gzip" || encoding === "x-gzip")
+      bytes = gunzipSync(bytes, { maxOutputLength });
+    else if (encoding === "br") bytes = brotliDecompressSync(bytes, { maxOutputLength });
+    else if (encoding === "deflate") {
+      const inflate = (bytes[0] & 15) === 8 ? inflateSync : inflateRawSync;
+      bytes = inflate(bytes, { maxOutputLength });
+    } else throw new Error(`Unsupported Content-Encoding: ${encoding}`);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function fetchWithContext(url, { method = "GET", headers, body }, timeoutMs) {
+  const request = new URL(url).protocol === "https:" ? httpsRequest : httpRequest;
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(new DOMException("Request timed out", "TimeoutError")),
+    timeoutMs,
+  );
+  let errorTimeout;
   try {
-    return await fetch(url, {
-      ...options,
-      signal: AbortSignal.timeout(timeoutMs),
+    const response = await new Promise((resolve, reject) => {
+      const requestHeaders = { "Accept-Encoding": "gzip, deflate, br", ...headers };
+      request(
+        url,
+        { method, headers: requestHeaders, agent: false, signal: controller.signal },
+        resolve,
+      )
+        .on("error", reject)
+        .on("upgrade", (reply, socket) => {
+          socket.destroy();
+          reject(new Error(`Unexpected protocol upgrade: ${reply.statusCode}`));
+        })
+        .end(body);
     });
+    const status = response.statusCode;
+    if (status === 200) return await readResponse(response);
+
+    errorTimeout = setTimeout(() => response.destroy(), 250);
+    const detail = await readResponse(response).catch(() => "");
+    const reason = status === 401 || status === 403 ? "Bridge refused access" : "Request failed";
+    throw new Error(`${reason}: ${status} ${detail.slice(0, 500)}`);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    const cause =
-      error instanceof Error && error.cause instanceof Error ? ` (${error.cause.message})` : "";
-
-    throw new Error(`${method} ${url} failed: ${message}${cause}`);
-  }
-}
-
-async function readResponseText(response) {
-  const text = await response.text();
-  return text.length > 500 ? `${text.slice(0, 500)}...` : text;
-}
-
-function safeJsonParse(value) {
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
+    const failure =
+      controller.signal.aborted && (error.name === "AbortError" || error.code === "ECONNRESET")
+        ? controller.signal.reason
+        : error;
+    const detail = failure.code === "ECONNRESET" ? "Connection terminated" : failure.message;
+    throw new Error(`${method} ${url} failed: ${detail}`, { cause: failure });
+  } finally {
+    clearTimeout(timeout);
+    clearTimeout(errorTimeout);
   }
 }
 
@@ -362,23 +462,21 @@ function getPreferredLanAddress() {
   return preferred;
 }
 
-async function findAvailablePort(startPort) {
-  for (let port = startPort; port < startPort + 20; port += 1) {
-    const available = await new Promise((resolve) => {
-      const probe = createServer();
-
-      probe.once("error", () => resolve(false));
-      probe.listen(port, bindHost, () => {
-        probe.close(() => resolve(true));
-      });
-    });
-
-    if (available) {
-      return port;
-    }
+async function checkDeployPort(port) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("SKIN_DEPLOY_PORT must be an integer from 1 to 65535.");
   }
-
-  throw new Error(`Unable to find an open port starting at ${startPort}.`);
+  await new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.once("error", (error) => {
+      reject(
+        new Error(
+          `Source conflict: cannot bind SKIN_DEPLOY_PORT=${port} (${error.code}). Free the original port and retry.`,
+        ),
+      );
+    });
+    probe.listen(port, bindHost, () => probe.close(resolve));
+  });
 }
 
 main().catch((error) => {

@@ -130,6 +130,39 @@ test.describe("Gnocchi", () => {
     assertNoAppErrors(browserSignals);
   });
 
+  test("@smoke plays on consecutive wakes while the scale is disconnected", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      socket.send(JSON.stringify({ status: "disconnected" }));
+    });
+    await app.gotoScenario({ scenarioId: "dashboard-idle" });
+    const { writes } = trackWake(page);
+    const sleep = page.getByRole("button", { name: "Sleep machine" });
+    const wake = page.getByRole("button", { name: "Turn on machine" });
+    const video = page.locator("video");
+    for (let i = 0; i < 2; i++) {
+      await expect(page.getByText("Scale disconnected", { exact: true })).toBeVisible();
+      await sleep.click();
+      await wake.click();
+      await expect(video).toBeVisible({ timeout: 2500 });
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(0.2);
+      await page.getByRole("button", { name: "Skip startup video" }).click();
+      await expect(sleep).toBeEnabled();
+    }
+    expect(writes).toEqual([
+      "/api/v1/machine/state/sleeping",
+      wakePath,
+      "/api/v1/machine/state/sleeping",
+      wakePath,
+    ]);
+    assertNoAppErrors(browserSignals);
+  });
+
   test("plays once when the wake acknowledgement precedes the first awake snapshot", async ({
     app,
     page,

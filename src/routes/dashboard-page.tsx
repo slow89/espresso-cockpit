@@ -100,6 +100,10 @@ export function DashboardPage() {
     );
   }
 
+  function cancelPendingIntro() {
+    if (pendingIntro || startup === "loading") setStartup(null);
+  }
+
   const showStartup = isSuccess && allowStartup && (startup === "loading" || startup === "playing");
   return (
     <div>
@@ -116,6 +120,9 @@ export function DashboardPage() {
           "app-shell flex flex-col overflow-hidden border-b border-border/30 bg-shell",
           showStartup && startup === "playing" && "invisible",
         )}
+        onClickCapture={cancelPendingIntro}
+        onKeyDownCapture={cancelPendingIntro}
+        onPointerDownCapture={cancelPendingIntro}
       >
         <DashboardTopBar />
         <DashboardWorkspace />

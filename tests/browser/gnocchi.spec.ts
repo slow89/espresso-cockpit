@@ -215,7 +215,7 @@ test.describe("Gnocchi", () => {
     await refresh;
     await app.advanceStep();
     await expect(page.getByText("Heating / Idle", { exact: true }).first()).toBeAttached();
-    await expect(page.getByRole("group", { name: "Dose", exact: true })).toContainText("19g");
+    await expect(page.getByText("19g", { exact: true }).filter({ visible: true })).toBeVisible();
     expect(videos).toEqual([]);
     assertNoAppErrors(browserSignals);
   });

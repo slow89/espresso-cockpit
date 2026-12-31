@@ -24,10 +24,7 @@ export function DashboardPage() {
     ({ liveConnection, waterConnection, error }) =>
       liveConnection !== "live" || waterConnection === "error" || Boolean(error),
   );
-  const scaleWarning = useScaleStore(
-    ({ scaleConnection, scaleMessage }) =>
-      scaleConnection === "error" || getScaleDeviceStatus(scaleMessage) === "disconnected",
-  );
+  const scaleError = useScaleStore(({ scaleConnection }) => scaleConnection === "error");
   const lowWater = useMachineStore(
     ({ waterLevels }) =>
       waterLevels?.currentLevel != null &&
@@ -35,8 +32,7 @@ export function DashboardPage() {
       waterLevels.currentLevel <= waterLevels.refillLevel,
   );
   const state = snapshot?.state.state;
-  const blocked =
-    lowWater || offline || scaleWarning || Boolean(machineQueryError || workflowError);
+  const blocked = lowWater || offline || scaleError || Boolean(machineQueryError || workflowError);
   const allowStartup =
     !blocked && (state === "idle" || state === "heating" || state === "preheating");
   const waitingForWake = !blocked && state === "sleeping";
@@ -44,6 +40,19 @@ export function DashboardPage() {
   // A late refresh must never extend the original tap's eligibility or unlock a pending command.
   const [startup, setStartup] = useState<Startup>(null);
   const pendingIntro = startup !== null && typeof startup === "object";
+
+  // Bridge disconnects the scale for sleep. Only a new loss should interrupt a wake.
+  useEffect(() => {
+    return useScaleStore.subscribe((current, previous) => {
+      if (
+        getScaleDeviceStatus(previous.scaleMessage) === "connected" &&
+        getScaleDeviceStatus(current.scaleMessage) === "disconnected"
+      ) {
+        setStartup(null);
+      }
+    });
+  }, []);
+
   useEffect(() => {
     if (startup === null) return;
     if (!pendingIntro) {
@@ -91,6 +100,10 @@ export function DashboardPage() {
     );
   }
 
+  function cancelPendingIntro() {
+    if (pendingIntro || startup === "loading") setStartup(null);
+  }
+
   const showStartup = isSuccess && allowStartup && (startup === "loading" || startup === "playing");
   return (
     <div>
@@ -107,6 +120,9 @@ export function DashboardPage() {
           "app-shell flex flex-col overflow-hidden border-b border-border/30 bg-shell",
           showStartup && startup === "playing" && "invisible",
         )}
+        onClickCapture={cancelPendingIntro}
+        onKeyDownCapture={cancelPendingIntro}
+        onPointerDownCapture={cancelPendingIntro}
       >
         <DashboardTopBar />
         <DashboardWorkspace />

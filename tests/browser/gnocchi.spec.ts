@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Page, WebSocketRoute } from "@playwright/test";
 
 import { assertBottomNavReachable, assertNoAppErrors, expect, test } from "./fixtures";
 
@@ -127,6 +127,96 @@ test.describe("Gnocchi", () => {
     await expect(page.getByText("48.0 mm", { exact: false }).first()).toBeVisible();
     await expect(video).toHaveCount(0);
     expect(writes).toEqual([wakePath]);
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("@smoke plays on consecutive wakes while the scale is disconnected", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      socket.send(JSON.stringify({ status: "disconnected" }));
+    });
+    await app.gotoScenario({ scenarioId: "dashboard-idle" });
+    const { writes } = trackWake(page);
+    const sleep = page.getByRole("button", { name: "Sleep machine" });
+    const wake = page.getByRole("button", { name: "Turn on machine" });
+    const video = page.locator("video");
+    for (let i = 0; i < 2; i++) {
+      await expect(page.getByText("Scale disconnected", { exact: true })).toBeVisible();
+      await sleep.click();
+      await wake.click();
+      await expect(video).toBeVisible({ timeout: 2500 });
+      await expect
+        .poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime))
+        .toBeGreaterThan(0.2);
+      await page.getByRole("button", { name: "Skip startup video" }).click();
+      await expect(sleep).toBeEnabled();
+    }
+    expect(writes).toEqual([
+      "/api/v1/machine/state/sleeping",
+      wakePath,
+      "/api/v1/machine/state/sleeping",
+      wakePath,
+    ]);
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("yields immediately if a reconnected scale drops during playback", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    let scale: WebSocketRoute | undefined;
+    await page.routeWebSocket("**/ws/v1/scale/snapshot", (socket) => {
+      scale = socket;
+      socket.send(JSON.stringify({ status: "disconnected" }));
+    });
+    await app.gotoScenario({ scenarioId: "dashboard-sleeping" });
+    await page.getByRole("button", { name: "Turn on machine" }).click();
+    await expect(page.locator("video")).toBeVisible();
+    const warning = page.getByText("Scale disconnected", { exact: true });
+    await expect(warning).toBeAttached();
+    scale!.send(JSON.stringify({ status: "connected" }));
+    await expect(warning).toHaveCount(0);
+    await expect(page.locator("video")).toBeVisible();
+    scale!.send(JSON.stringify({ status: "disconnected" }));
+    await expect(warning).toBeVisible({ timeout: 1000 });
+    await expect(page.locator("video")).toHaveCount(0);
+    assertNoAppErrors(browserSignals);
+  });
+
+  test("keeps Brew open when the dose changes before wake acknowledgement", async ({
+    app,
+    browserSignals,
+    page,
+  }) => {
+    await app.gotoScenario({ scenarioId: "dashboard-sleeping" });
+    const { videos } = trackWake(page);
+    const request = page.waitForRequest("**" + wakePath);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**" + wakePath, async (route) => {
+      await gate;
+      await route.fulfill({ body: "null", contentType: "application/json" });
+    });
+    await page.getByRole("button", { name: "Turn on machine" }).click();
+    await request;
+    const refresh = page.waitForResponse("**/api/v1/machine/state");
+    try {
+      await app.advanceStep();
+      await page.getByRole("button", { name: "Increase Dose" }).click();
+    } finally {
+      release();
+    }
+    await refresh;
+    await app.advanceStep();
+    await expect(page.getByText("Heating / Idle", { exact: true }).first()).toBeAttached();
+    await expect(page.getByText("19g", { exact: true }).filter({ visible: true })).toBeVisible();
+    expect(videos).toEqual([]);
     assertNoAppErrors(browserSignals);
   });
 
